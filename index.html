@@ -360,6 +360,32 @@
   .toast button:focus-visible{outline:3px solid rgba(255,255,255,.6); outline-offset:2px}
 
   /* ============================================================
+     Comment threads — hang off items, ideas and expenses
+     ============================================================ */
+  /* Cards stack: the original row, then the thread underneath it. */
+  .need-item, .exp, .idea, .flat li{flex-direction:column; gap:0}
+  .irow{display:flex; align-items:flex-start; width:100%}
+  .need-item > .irow, .exp > .irow{gap:10px}
+  .idea > .irow, .flat li > .irow{gap:12px}
+
+  .thread{width:100%; margin-top:8px; padding-top:8px; border-top:1px solid var(--line-soft)}
+  .cmt-toggle{border:none; background:none; padding:2px 0; min-height:32px; font-size:14px; font-weight:600;
+    color:var(--muted-strong); cursor:pointer; text-decoration:underline; text-underline-offset:3px}
+  .cmt-toggle:hover{color:var(--primary-text)}
+  .cmt-toggle .n{font-weight:700; color:var(--primary-text)}
+  .cmt-list{display:flex; flex-direction:column; gap:8px; margin-top:10px}
+  .cmt{background:#F7F8FA; border:1px solid var(--line-soft); border-radius:var(--r-sm); padding:8px 10px}
+  .cmt-head{display:flex; align-items:baseline; gap:8px; flex-wrap:wrap; font-size:14px}
+  .cmt-head b{font-weight:700}
+  .cmt-when{color:var(--muted); font-size:13px}
+  .cmt-del{margin-left:auto; min-height:28px; font-size:13.5px}
+  .cmt-body{font-size:15px; margin-top:3px; overflow-wrap:anywhere; white-space:pre-wrap}
+  .cmt-none{color:var(--muted); font-size:14.5px; margin-top:10px}
+  .cmt-form{display:flex; gap:8px; margin-top:10px}
+  .cmt-form input{flex:1 1 auto; min-width:0; min-height:40px; font-size:15px}
+  .cmt-form .btn{flex:none; min-height:40px; padding:8px 14px}
+
+  /* ============================================================
      Things to do — activity ideas people opt into
      ============================================================ */
   .idea-list{display:flex; flex-direction:column; gap:10px}
@@ -443,6 +469,9 @@ const EKEY = "wbw_events_v1";
 function saveDemoEvents(){ try{ localStorage.setItem(EKEY, JSON.stringify(state.events)); }catch(e){} }
 function loadDemoEvents(){ try{ const s=localStorage.getItem(EKEY); return s?JSON.parse(s):seedEvents(); }catch(e){ return seedEvents(); } }
 
+/* Demo timestamps are relative so the sample thread never reads as stale or from the future. */
+const hoursAgo = h => new Date(Date.now() - h * 3600000).toISOString();
+
 function seedEvents(){
   /* Deliberately uses the old free-text "when" field so demo mode also
      exercises the backwards-compatible path for pre-date events. */
@@ -465,7 +494,11 @@ function seedEvents(){
       attendees:[{name:"Nel",guests:1},{name:"Sam",guests:0}],
       items:[
         {id:uid(), title:"Firewood", note:"two bundles", broughtBy:"Nel"},
-        {id:uid(), title:"Breakfast stuff", note:"eggs, bread, coffee", broughtBy:null},
+        {id:uid(), title:"Breakfast stuff", note:"eggs, bread, coffee", broughtBy:null,
+         comments:[
+           {id:uid(), by:"Sam", body:"Anyone mind if I get oat milk instead?", at:hoursAgo(26)},
+           {id:uid(), by:"Nel", body:"Fine by me. Grab decaf too if they have it.", at:hoursAgo(23)},
+         ]},
         {id:uid(), title:"Board games", note:"", broughtBy:null},
         {id:uid(), title:"Head torch", note:"", personal:true, owner:"Nel", broughtBy:null},
       ],
@@ -496,7 +529,7 @@ let state = {
   conn: CLOUD ? "connecting" : "local",
   ui:{
     newEventOpen:false, addOpen:false, addMode:"group", expOpen:false, ideaOpen:false,
-    travelEditing:false, nameClash:null, error:null,
+    travelEditing:false, nameClash:null, error:null, threads:[],
   },
 };
 
@@ -664,6 +697,28 @@ function itemsOf(ev){ if(!Array.isArray(ev.items)) ev.items = []; return ev.item
 function attendeesOf(ev){ if(!Array.isArray(ev.attendees)) ev.attendees = []; return ev.attendees; }
 function expensesOf(ev){ if(!Array.isArray(ev.expenses)) ev.expenses = []; return ev.expenses; }
 function ideasOf(ev){ if(!Array.isArray(ev.ideas)) ev.ideas = []; return ev.ideas; }
+
+/* ---------- comments: anything on the board can carry a short thread ---------- */
+function commentsOf(obj){ if(!Array.isArray(obj.comments)) obj.comments = []; return obj.comments; }
+/* Threads are keyed by kind so one lookup serves items, ideas and expenses. */
+function findCommentable(ev, kind, id){
+  if(kind === "idea") return ideasOf(ev).find(x => x && x.id === id);
+  if(kind === "exp")  return expensesOf(ev).find(x => x && x.id === id);
+  return itemsOf(ev).find(x => x && x.id === id);
+}
+function shortWhen(iso){
+  const t = Date.parse(iso || "");
+  if(isNaN(t)) return "";
+  const mins = Math.floor((Date.now() - t) / 60000);
+  if(mins < 1) return "just now";          // covers clock skew and future stamps
+  if(mins < 60) return mins + "m ago";
+  const hrs = Math.floor(mins / 60);
+  if(hrs < 24) return hrs + "h ago";
+  const days = Math.floor(hrs / 24);
+  if(days < 7) return days + "d ago";
+  try{ return new Date(t).toLocaleDateString(undefined, {month:"short", day:"numeric"}); }
+  catch(e){ return ""; }
+}
 function normalizeIdea(raw){
   const i = (raw && typeof raw === "object") ? raw : {};
   return {
@@ -673,6 +728,9 @@ function normalizeIdea(raw){
     link:  typeof i.link === "string" ? i.link : "",
     by:    typeof i.by === "string" ? i.by : "",
     interested: Array.isArray(i.interested) ? i.interested.filter(n => typeof n === "string" && n) : [],
+    /* Carried through so the view sees the thread — this is a sanitised copy,
+       not the stored object, and anything omitted here is invisible. */
+    comments: Array.isArray(i.comments) ? i.comments : [],
   };
 }
 function travelOf(ev){
@@ -807,6 +865,7 @@ function go(view, id){
   if(view === "event") state.tab = "bringing";
   state.ui.addOpen = false; state.ui.expOpen = false;
   state.ui.travelEditing = false; state.ui.newEventOpen = false; state.ui.error = null;
+  state.ui.ideaOpen = false; state.ui.threads = [];
   if(view === "event" && id) { try{ history.replaceState(null,"","#e=" + id); }catch(e){} }
   else { try{ history.replaceState(null,"", location.pathname + location.search); }catch(e){} }
   save(); render();
@@ -1149,6 +1208,59 @@ function removeIdea(ideaId){
 }
 
 /* ============================================================
+   Comments
+   ============================================================ */
+const threadKey = (kind, id) => kind + ":" + id;
+const commentInputId = (kind, id) => "cm-" + kind + "-" + id;
+
+function toggleThread(key){
+  const at = state.ui.threads.indexOf(key);
+  const opening = at < 0;
+  if(opening) state.ui.threads.push(key);
+  else state.ui.threads.splice(at, 1);
+  render();
+  if(opening){
+    const bits = String(key).split(":");
+    focusEl(commentInputId(bits[0], bits[1]));
+  }
+}
+
+function addComment(kind, id){
+  const ev = currentEvent(); if(!ev || !state.me) return;
+  const inputId = commentInputId(kind, id);
+  const body = val(inputId);
+  if(!body){ focusEl(inputId); return; }
+  const c = { id:uid(), by:state.me, body, at:new Date().toISOString() };
+  mutate(e => {
+    const target = findCommentable(e, kind, id);
+    if(target) commentsOf(target).push(c);
+  }, {clear:[inputId]});
+  focusEl(inputId);
+}
+
+function removeComment(kind, id, cid){
+  const ev = currentEvent(); if(!ev) return;
+  const target = findCommentable(ev, kind, id); if(!target) return;
+  const list = commentsOf(target);
+  const idx = list.findIndex(c => c && c.id === cid);
+  if(idx < 0) return;
+  const c = list[idx];
+  if(c.by !== state.me){ announce("Only " + c.by + " can delete that comment"); return; }
+  const copy = JSON.parse(JSON.stringify(c));
+  mutate(e => {
+    const t = findCommentable(e, kind, id);
+    if(t) t.comments = commentsOf(t).filter(x => x && x.id !== cid);
+  });
+  toast("Comment deleted", {label:"Undo", onAction:() =>
+    mutate(e => {
+      const t = findCommentable(e, kind, id); if(!t) return;
+      const l = commentsOf(t);
+      if(l.some(x => x && x.id === copy.id)) return;
+      l.splice(Math.min(idx, l.length), 0, copy);
+    })});
+}
+
+/* ============================================================
    Rendering
    ============================================================ */
 function focusEl(id){ const el = document.getElementById(id); if(el) el.focus(); }
@@ -1390,20 +1502,20 @@ function viewBringing(ev){
   /* Still needed */
   const neededList = needed.length
     ? '<ul class="need-list">' + needed.map(it =>
-        '<li class="need-item"><div class="body">' +
+        '<li class="need-item"><div class="irow"><div class="body">' +
           '<p class="t">' + esc(it.title) + "</p>" +
           (it.note ? '<p class="n">' + esc(it.note) + "</p>" : "") +
         '</div><div class="acts">' +
           '<button type="button" class="btn go sm" data-act="claim" data-id="' + esc(it.id) + '">I\'ll bring this</button>' +
           '<button type="button" class="iconbtn" data-act="remove-item" data-id="' + esc(it.id) + '" ' +
             'aria-label="Remove ' + esc(it.title) + ' from the list"><span aria-hidden="true">✕</span></button>' +
-        "</div></li>").join("") + "</ul>"
+        "</div></div>" + threadHtml("item", it) + "</li>").join("") + "</ul>"
     : '<p class="empty">Nothing outstanding — the list is covered.</p>';
 
   /* Being brought */
   const coveredList = covered.length
     ? '<ul class="flat">' + covered.map(it =>
-        '<li><span class="check" aria-hidden="true">✓</span><div class="body">' +
+        '<li><div class="irow"><span class="check" aria-hidden="true">✓</span><div class="body">' +
           '<p class="t">' + esc(it.title) + "</p>" +
           '<p class="who">' + esc(it.broughtBy) + esc(you(it.broughtBy)) + "</p>" +
           (it.note ? '<p class="n">' + esc(it.note) + "</p>" : "") +
@@ -1411,7 +1523,7 @@ function viewBringing(ev){
         (it.broughtBy === state.me
           ? '<button type="button" class="btn quiet sm" data-act="cancel-claim" data-id="' + esc(it.id) + '">Unclaim</button>'
           : "") +
-        "</li>").join("") + "</ul>"
+        "</div>" + threadHtml("item", it) + "</li>").join("") + "</ul>"
     : '<p class="empty">No one has claimed anything yet.</p>';
 
   /* Packing lists — yours first, everyone can look, only owners can edit */
@@ -1640,6 +1752,45 @@ function viewTravel(ev){
     "</section>";
 }
 
+/* ---------- comment thread, shared by items, ideas and expenses ---------- */
+function threadHtml(kind, obj){
+  const key = threadKey(kind, obj.id);
+  const list = commentsOf(obj);
+  const n = list.length;
+  const open = state.ui.threads.includes(key);
+  const panelId = "th-" + kind + "-" + obj.id;
+  const label = n === 0 ? "Comment"
+              : '<span class="n">' + n + "</span> comment" + (n === 1 ? "" : "s");
+
+  const toggle = '<button type="button" class="cmt-toggle" data-act="thread" data-key="' + esc(key) + '" ' +
+    'aria-expanded="' + open + '" aria-controls="' + panelId + '">' + label +
+    '<span class="sr-only"> on ' + esc(obj.title || "this") + "</span></button>";
+
+  if(!open) return '<div class="thread">' + toggle + "</div>";
+
+  const body = n
+    ? '<ul class="cmt-list">' + list.map(c =>
+        '<li class="cmt"><div class="cmt-head"><b>' + esc(c.by) + esc(you(c.by)) + "</b>" +
+          '<span class="cmt-when">' + esc(shortWhen(c.at)) + "</span>" +
+          (c.by === state.me
+            ? '<button type="button" class="linkbtn mutedlink cmt-del" data-act="remove-comment" ' +
+              'data-kind="' + kind + '" data-id="' + esc(obj.id) + '" data-cid="' + esc(c.id) + '">Delete</button>'
+            : "") +
+        "</div>" +
+        '<p class="cmt-body">' + esc(c.body) + "</p></li>").join("") + "</ul>"
+    : '<p class="cmt-none">No comments yet — start it off.</p>';
+
+  const inputId = commentInputId(kind, obj.id);
+  const form = '<form class="cmt-form" data-form="comment" data-kind="' + kind + '" data-id="' + esc(obj.id) + '" novalidate>' +
+      '<input type="text" id="' + inputId + '" placeholder="Add a comment" ' +
+        'aria-label="Add a comment on ' + esc(obj.title || "this") + '">' +
+      '<button type="submit" class="btn">Send</button>' +
+    "</form>";
+
+  return '<div class="thread">' + toggle +
+    '<div id="' + panelId + '">' + body + form + "</div></div>";
+}
+
 /* ---------- things to do tab ---------- */
 function linkLabel(u){
   try{ return new URL(u).hostname.replace(/^www\./, "") || "Open link"; }
@@ -1659,7 +1810,7 @@ function viewTodo(ev){
         const who = n
           ? '<p class="who">' + i.interested.map(x => esc(x) + esc(you(x))).join(", ") + "</p>"
           : '<p class="who none">No one is in yet</p>';
-        return '<li class="idea' + (mine ? " in" : "") + '"><div class="body">' +
+        return '<li class="idea' + (mine ? " in" : "") + '"><div class="irow"><div class="body">' +
             '<p class="t">' + esc(i.title) + "</p>" +
             (i.note ? '<p class="n">' + esc(i.note) + "</p>" : "") +
             (i.link ? '<a class="lnk" href="' + esc(i.link) + '" target="_blank" rel="noopener noreferrer">' +
@@ -1679,7 +1830,7 @@ function viewTodo(ev){
             '<button type="button" class="btn sm' + (mine ? "" : " go") + '" data-act="idea-toggle" data-id="' + esc(i.id) + '">' +
               (mine ? "I'm out" : "I'm in") +
               '<span class="sr-only"> — ' + esc(i.title) + "</span></button>" +
-          "</div></li>";
+          "</div></div>" + threadHtml("idea", i) + "</li>";
       }).join("") + "</ul>"
     : '<p class="empty">Nothing suggested yet — what should everyone do?</p>';
 
@@ -1768,7 +1919,7 @@ function viewCosts(ev){
           ? "Split between " + split.map(n => esc(n) + esc(you(n))).join(", ")
           : "No one selected to split with";
         const isPayer = x.paidBy === state.me;
-        return '<li class="exp' + (x.settled ? " settled" : "") + '"><div class="body">' +
+        return '<li class="exp' + (x.settled ? " settled" : "") + '"><div class="irow"><div class="body">' +
             '<p class="t">' + esc(x.title) + (x.settled ? ' <span class="badge">Settled</span>' : "") + "</p>" +
             '<p class="n">Paid by ' + esc(x.paidBy) + esc(you(x.paidBy)) + "</p>" +
             '<p class="n">' + detail + "</p>" +
@@ -1778,7 +1929,7 @@ function viewCosts(ev){
           '<div class="side"><span class="amt">' + money(x.amount) + "</span>" +
             (isPayer ? '<button type="button" class="iconbtn" data-act="remove-expense" data-id="' + esc(x.id) + '" ' +
               'aria-label="Remove expense ' + esc(x.title) + '"><span aria-hidden="true">✕</span></button>' : "") +
-          "</div></li>";
+          "</div></div>" + threadHtml("exp", x) + "</li>";
       }).join("") + "</ul>"
     : '<p class="empty">No expenses yet — add the first one below.</p>';
 
@@ -1861,6 +2012,8 @@ document.addEventListener("click", e => {
     case "remove-item":      removeItem(id); break;
     case "travel-edit":      editTravel(open); break;
     case "travel-remove":    removeTravel(); break;
+    case "thread":           toggleThread(el.dataset.key); break;
+    case "remove-comment":   removeComment(el.dataset.kind, id, el.dataset.cid); break;
     case "toggle-idea":      toggleIdeaAdd(open); break;
     case "idea-toggle":      toggleInterest(id); break;
     case "remove-idea":      removeIdea(id); break;
@@ -1879,6 +2032,7 @@ document.addEventListener("submit", e => {
     case "create-event": createEvent(); break;
     case "add-item":     addItem((e.submitter && e.submitter.dataset.kind) || "need"); break;
     case "travel":       saveTravel(); break;
+    case "comment":      addComment(form.dataset.kind, form.dataset.id); break;
     case "idea":         addIdea(); break;
     case "expense":      addExpense(); break;
   }
