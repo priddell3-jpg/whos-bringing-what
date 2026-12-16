@@ -422,6 +422,76 @@
     *,*::before,*::after{transition:none !important; animation:none !important; scroll-behavior:auto !important}
     .event-card:hover{transform:none}
   }
+
+  /* SilverStar trip hub: Get Out-inspired alpine editorial identity */
+  body.trip-mode{--bg:#f1f5f5;--card:#fff;--text:#122833;--muted:#647780;--muted-strong:#536773;
+    --line:#dce5e7;--line-soft:#e7edef;--primary:#426977;--primary-strong:#163d4b;
+    --primary-text:#245466;--green:#44896d;--green-text:#247250; background:var(--bg)}
+  body.trip-mode .wrap{max-width:760px;padding-bottom:calc(112px + env(safe-area-inset-bottom))}
+  body.trip-mode header.trip-top{max-width:760px;margin:0 auto;padding:16px 18px 5px}
+  .trip-top .trip-back{border:0;background:none;color:#4d626d;font-size:14px;padding:7px 2px;min-height:38px;cursor:pointer}
+  .trip-top-line{display:flex;align-items:center;justify-content:space-between;gap:12px}
+  .trip-top-line .brand{font-family:Georgia,"Iowan Old Style",serif;font-size:24px;letter-spacing:-1px;color:#142f3d;font-weight:700}
+  .trip-top-line .who{font-size:13px;color:#4c626b}
+  .trip-top-line .who button{font-size:13px}
+  .trip-top-share{display:flex;justify-content:space-between;align-items:center;gap:10px;margin:6px 0 0}
+  .trip-top-share .btn{min-height:36px;font-size:13px;padding:7px 12px}
+  .trip-hero{background:linear-gradient(150deg,rgba(28,60,78,.15),transparent 65%),linear-gradient(165deg,#1d4052 3%,#102532 75%);
+    color:#f8faf7;min-height:235px;border:1px solid #284757;border-radius:22px;margin-top:14px;padding:23px 22px 22px;overflow:hidden;position:relative;isolation:isolate}
+  .trip-hero:before{content:"";position:absolute;inset:auto -5% -2% 18%;height:55%;z-index:-1;opacity:.27;
+    background:linear-gradient(180deg,#a8ced3 0%,#2d6371 100%);clip-path:polygon(0 100%,19% 52%,28% 69%,45% 14%,56% 57%,71% 39%,98% 100%)}
+  .trip-eyebrow{font-size:11px;font-weight:800;letter-spacing:.16em;color:#c3e4de;text-transform:uppercase}
+  .trip-hero h1{font:700 clamp(31px,8.5vw,43px)/1.06 Georgia,"Iowan Old Style",serif;letter-spacing:-1.6px;margin:12px 0 0;max-width:390px}
+  .trip-hero p{font-size:14.5px;color:#d1e0e1;max-width:420px;margin-top:12px}
+  .trip-pills{display:flex;flex-wrap:wrap;gap:7px;margin-top:18px}
+  .trip-pills span{font-size:12.5px;color:#e4f4f0;background:#ffffff17;border:1px solid #e7ffff30;padding:6px 10px;border-radius:99px}
+  .trip-section{margin-top:24px}
+  .trip-section-head{display:flex;align-items:center;justify-content:space-between;gap:10px;margin-bottom:11px}
+  .trip-section-head h2{font:700 19px/1.2 Georgia,"Iowan Old Style",serif;letter-spacing:-.4px}
+  .trip-section-head .count{font-size:13px;color:#667985}
+  .trip-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px}
+  .trip-grid .card{margin:0;box-shadow:none;border:1px solid #e0e8ea}
+  .trip-card{background:#fff;border:1px solid #e0e8ea;border-radius:17px;padding:16px;box-shadow:0 2px 9px #1d394209}
+  .trip-card+.trip-card{margin-top:10px}
+  .trip-label{font-size:11px;color:#627885;font-weight:750;text-transform:uppercase;letter-spacing:.09em}
+  .trip-value{font-size:17px;font-weight:750;letter-spacing:-.2px;margin-top:5px}
+  .trip-muted{color:#58707a;font-size:14px;margin-top:5px;line-height:1.5}
+  .trip-linklist{display:flex;gap:9px;flex-wrap:wrap;margin-top:14px}
+  .trip-linklist a{min-height:42px;text-decoration:none}
+  .trip-actions{display:flex;gap:9px;flex-wrap:wrap;margin-top:12px}
+  .trip-actions .btn{min-height:42px}
+  .trip-day{display:grid;grid-template-columns:72px 1fr;gap:14px;padding:12px 0;border-top:1px solid #edf1f3;font-size:14.5px}
+  .trip-day:first-child{border-top:0;padding-top:0}
+  .trip-day b{color:#225266;font-size:13px}
+  .trip-note{background:#eff5f6;border:1px solid #dfebed;border-radius:13px;padding:12px 14px;font-size:14px;color:#4b6771}
+  .trip-person{display:inline-flex;align-items:center;gap:5px;background:#eff3f4;border-radius:99px;padding:5px 9px;font-size:13.5px}
+  .trip-people{display:flex;gap:7px;flex-wrap:wrap;margin-top:11px}
+  .trip-person button{border:none;background:transparent;color:#a33429;min-height:24px;padding:0 3px;font-weight:750}
+  .trip-form .field{margin-top:12px}
+  .trip-form .actions-row{margin-top:15px}
+  .trip-dock{position:fixed;z-index:35;bottom:max(10px,env(safe-area-inset-bottom));left:50%;transform:translateX(-50%);
+    width:min(calc(100% - 20px),560px);display:grid;grid-template-columns:repeat(5,minmax(0,1fr));gap:3px;
+    background:#142c39ed;backdrop-filter:blur(18px);-webkit-backdrop-filter:blur(18px);border:1px solid #a5cad031;border-radius:21px;
+    box-shadow:0 14px 32px #12253038;padding:7px}
+  .trip-dock button{border:0;background:none;color:#b0c4cb;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:4px;
+    min-height:51px;font-size:11px;font-weight:650;padding:5px 2px;border-radius:14px;cursor:pointer}
+  .trip-dock button[aria-selected=true]{background:#bce4db;color:#163d44}
+  .trip-dock svg{display:block;stroke:currentColor;fill:none;stroke-width:1.6;stroke-linecap:round;stroke-linejoin:round;width:20px;height:20px}
+  .trip-score{font-size:25px;font-weight:800;color:#255d67;font-variant-numeric:tabular-nums}
+  .trip-score-row{display:flex;align-items:center;justify-content:space-between;gap:12px}
+  .trip-item-meta{font-size:13px;color:#6a7d85;margin-top:4px}
+  .trip-options{display:flex;gap:8px;flex-wrap:wrap}
+  .trip-options .btn{flex:1 1 155px;min-height:46px}
+  .trip-inline{display:flex;gap:8px;flex-wrap:wrap;margin-top:12px}
+  .trip-inline input{flex:1 1 150px;min-width:0}
+  .trip-inline button{flex:0 0 auto}
+  .trip-overview-cta{width:100%;margin-top:10px;text-align:left;display:flex;justify-content:space-between;align-items:center;gap:8px}
+  .trip-overview-cta span{display:block;color:#58707a;font-weight:400;font-size:13px}
+  .trip-badges{display:flex;gap:6px;flex-wrap:wrap;margin-top:10px}
+  @media(max-width:520px){.trip-grid{grid-template-columns:1fr}.trip-hero{min-height:218px}.trip-day{grid-template-columns:62px 1fr}
+    .trip-top-line .brand{font-size:23px}}
+  @media(prefers-reduced-motion:reduce){.trip-dock{backdrop-filter:none;-webkit-backdrop-filter:none}}
+
 </style>
 </head>
 <body>
@@ -455,7 +525,7 @@ const sb = CLOUD ? window.supabase.createClient(CONFIG.SUPABASE_URL, CONFIG.SUPA
 const uid = () => Math.random().toString(36).slice(2, 9);
 
 /* The event view's tabs, in order. Used by the tab bar, keyboard nav and boot. */
-const TAB_KEYS = ["bringing","todo","travel","costs"];
+const TAB_KEYS = ["overview","cars","rooms","bringing","games","todo","travel","costs","more"];
 
 /* ---------- device-local: your name + where you are in the app ---------- */
 const LKEY = "wbw_local_v1";
@@ -862,7 +932,7 @@ function settlePlan(rows){
 function go(view, id){
   state.view = view;
   if(id !== undefined) state.currentId = id;
-  if(view === "event") state.tab = "bringing";
+  if(view === "event") state.tab = tripIsSilverstar(currentEvent()) ? "overview" : "bringing";
   state.ui.addOpen = false; state.ui.expOpen = false;
   state.ui.travelEditing = false; state.ui.newEventOpen = false; state.ui.error = null;
   state.ui.ideaOpen = false; state.ui.threads = [];
@@ -1305,6 +1375,7 @@ function render(opts){
   else if(state.view === "event" && currentEvent()) html = viewEvent(currentEvent());
   else html = viewHome();
   app().innerHTML = html;
+  document.body.classList.toggle("trip-mode",!!(state.me&&state.view==="event"&&tripIsSilverstar(currentEvent())));
   restoreForm(snap, opts && opts.clear);
 }
 
@@ -1425,6 +1496,7 @@ function viewHome(){
 
 /* ---------- event shell ---------- */
 function viewEvent(ev){
+  if(tripIsSilverstar(ev)) return viewTripEvent(ev);
   const tab = TAB_KEYS.includes(state.tab) ? state.tab : "bringing";
   const when = fmtWhen(ev);
   const meta = [when, ev.where].filter(Boolean).map(esc).join(" · ");
@@ -1978,6 +2050,445 @@ function viewCosts(ev){
     '<div class="section">' + addBlock + "</div>";
 }
 
+
+/* ===========================================================
+   SilverStar 2027 — trip-specific views and collaborative data.
+   Preserves the original four event workflows and Supabase rows.
+   =========================================================== */
+const SILVERSTAR_ID="silverstar2027";
+function tripIsSilverstar(e){return !!(e && (e.id===SILVERSTAR_ID || (e.trip&&e.trip.kind==="silverstar")));}
+function tripHost(){return String(state.me||"").trim().toLowerCase()==="pat";}
+function tripCars(e){if(!Array.isArray(e.cars)) e.cars=[];return e.cars;}
+function tripRooms(e){if(!Array.isArray(e.rooms)) e.rooms=Array.isArray(e.bedrooms)?e.bedrooms.slice():[];return e.rooms;}
+function tripTeams(e){if(!Array.isArray(e.teams))e.teams=[];return e.teams;}
+function tripScores(e){if(!Array.isArray(e.scores))e.scores=[];return e.scores;}
+function tripGames(e){if(!Array.isArray(e.games))e.games=[];return e.games;}
+function tripRiders(car){if(!Array.isArray(car.riders))car.riders=[];return car.riders;}
+function tripSeats(car){const s=car.seats;if(s===""||s===null||s===undefined)return null;const n=Number(s);return Number.isInteger(n)&&n>=0?n:null;}
+function tripPanelHeading(title,n){return '<div class="trip-section-head"><h2>'+esc(title)+'</h2>'+(n!==undefined?'<span class="count">'+esc(n)+'</span>':"")+'</div>';}
+function tripExternal(url,text){return '<a class="btn sm" href="'+esc(url)+'" target="_blank" rel="noopener noreferrer">'+esc(text)+'</a>';}
+function tripButton(tab,title,desc){
+  return '<button type="button" class="trip-card trip-overview-cta" data-act="set-tab" data-tab="'+tab+'"><div><b>'+esc(title)+'</b>'+
+  (desc?'<span>'+esc(desc)+'</span>':'')+'</div><span aria-hidden="true" style="font-size:23px;color:#225266">›</span></button>';
+}
+function tripSvg(name){
+  const parts={
+    overview:'<path d="m3 10 9-7 9 7v10h-6v-6H9v6H3z"/>',
+    cars:'<path d="M5 17H3v-6l2-5h14l2 5v6h-2M5 17h14M5 17v2m14-2v2M4 11h16M7 14h.01M17 14h.01"/>',
+    bringing:'<path d="M8 6h13M8 12h13M8 18h13M3 6l1 1 2-2M3 12l1 1 2-2M3 18l1 1 2-2"/>',
+    games:'<path d="M8 21h8m-4-3v3M7 3h10v8c0 5-5 7-5 7s-5-2-5-7V3zM7 5H4v4c0 2 2 3 4 3M17 5h3v4c0 2-2 3-4 3"/>',
+    more:'<circle cx="4" cy="12" r="1"/><circle cx="12" cy="12" r="1"/><circle cx="20" cy="12" r="1"/>'
+  };
+  return '<svg aria-hidden="true" viewBox="0 0 24 24">'+(parts[name]||parts.more)+'</svg>';
+}
+function viewTripEvent(ev){
+  const active=TAB_KEYS.includes(state.tab)?state.tab:"overview";
+  const mainTabs=["overview","cars","bringing","games","more"];
+  const currentNav=mainTabs.includes(active)?active:"more";
+  const dock=mainTabs.map(k=>
+    '<button type="button" role="tab" id="tab-'+k+'" aria-selected="'+(currentNav===k)+'" tabindex="'+(currentNav===k?'0':'-1')+
+    '" data-act="set-tab" data-tab="'+k+'">'+tripSvg(k)+
+    ({overview:"Home",cars:"Cars",bringing:"Bringing",games:"Games",more:"More"}[k])+'</button>').join("");
+  const panel=active==="overview"?viewTripOverview(ev)
+    :active==="cars"?viewTripCars(ev)
+    :active==="rooms"?viewTripRooms(ev)
+    :active==="games"?viewTripGames(ev)
+    :active==="more"?viewTripMore(ev)
+    :active==="todo"?viewTodo(ev)
+    :active==="travel"?viewTravel(ev)
+    :active==="costs"?viewCosts(ev)
+    :viewBringing(ev);
+  document.body.classList.add("trip-mode");
+  return '<header class="trip-top"><button class="trip-back" data-act="go-home">‹ All events</button>'+
+    '<div class="trip-top-line"><span class="brand">silverstar / 27</span><span class="who">Viewing as <b>'+esc(state.me)+'</b> · '+
+    '<button class="linkbtn" data-act="change-name">Change</button></span></div>'+
+    '<div class="trip-top-share">'+statusHtml()+'<button class="btn sm" data-act="copy-link">Copy trip link</button></div></header>'+
+    '<main class="wrap" id="trip-main"><div role="tabpanel" id="panel-'+active+'" aria-label="'+
+    esc(active.charAt(0).toUpperCase()+active.slice(1))+'">'+panel+'</div></main>'+
+    '<nav class="trip-dock" role="tablist" aria-label="Trip navigation">'+dock+'</nav>';
+}
+function makeSilverstarEvent(){
+  const list=["Pat","Jer","Thomas","Jonah","Nelson"];
+  const types=[
+    ["Nighttime toboggan race","Outdoor","Only on a permitted, safe run in appropriate conditions."],
+    ["Boat race relay","Optional drinking","Non-alcoholic alternatives welcome."],
+    ["Flip cup tournament","Optional drinking","Non-alcoholic alternatives welcome."],
+    ["Stack cup","Optional drinking",""],
+    ["Keg stand challenge","Optional drinking","Participation is entirely optional."],
+    ["Beer bong competition","Optional drinking","Participation is entirely optional."],
+    ["Karaoke panel","All ages","Judging panel."],
+    ["Best team theme","All ages",""],
+    ["Team dinner challenge","All ages","Dinner judged using Ilya’s house rules."],
+    ["Most improved skier or snowboarder","All ages",""],
+    ["Darts-themed challenge","To be decided","Format to be confirmed."]
+  ];
+  return {id:SILVERSTAR_ID,name:"SilverStar Ski Trip 2027",
+    startDate:"2027-01-28",endDate:"2027-01-31",when:"Thu 28 – Sun 31 Jan 2027",
+    where:"SilverStar Mountain Resort, BC",
+    attendees:[],items:[],expenses:[],travel:{},ideas:[],
+    cars:list.map((driver,i)=>({id:"ss-car-"+i,driver,label:driver==="Nelson"?"Rental vehicle":"Vehicle",seats:null,riders:[],notes:""})),
+    rooms:[],teams:[],scores:[],
+    games:types.map((x,i)=>({id:"ss-game-"+i,title:x[0],kind:x[1],note:x[2]})),
+    trip:{kind:"silverstar",expected:22,accommodation:"https://www.airbnb.ca/rooms/1382108744325018989",
+      liftTickets:"https://www.skisilverstar.com/tickets-passes/winter-tickets/",
+      sharedDoc:"https://docs.google.com/document/d/1yB_QYJkMd6exwzHgnrO3v3VLBwxC6uxkR_Y1jMP-6Ek/edit"}};
+}
+/* The event is created only on its direct invite URL. Never overwrite an existing row. */
+async function ensureSilverstarEvent(){
+  if(!CLOUD||state.currentId!==SILVERSTAR_ID)return;
+  try{
+    const {data,error}=await sb.from("events").select("id").eq("id",SILVERSTAR_ID).maybeSingle();
+    if(error){console.warn("SilverStar lookup failed:",error.message);return;}
+    if(data)return;
+    const ev=makeSilverstarEvent();
+    const response=await sb.from("events").insert({id:ev.id,data:ev,updated_at:new Date().toISOString()});
+    if(response.error && response.error.code!=="23505")console.warn("SilverStar setup failed:",response.error.message);
+  }catch(e){console.warn("SilverStar setup failed:",e);}
+}
+function viewTripOverview(ev){
+  const t=ev.trip||makeSilverstarEvent().trip;
+  const rsvp=myRsvp(ev);
+  return '<section class="trip-hero"><div class="trip-eyebrow">January 28–31, 2027 · British Columbia</div>'+
+    '<h1>Four days.<br>One mountain.</h1>'+
+    '<p>SilverStar, a ski-in/ski-out duplex, and a full weekend together.</p>'+
+    '<div class="trip-pills"><span>22 expected</span><span>Two ski days</span><span>Hot tub + sauna</span></div></section>'+
+    '<section class="trip-section">'+tripPanelHeading("Your trip status")+
+      '<div class="trip-card"><div class="trip-value">'+(rsvp?"You’re on the list":"Are you joining?")+'</div>'+
+      '<p class="trip-muted">'+(rsvp?"You can update your guests or travel details whenever you like.": 
+        "Add yourself to the shared RSVP list. No account needed.")+'</p>'+
+      '<div class="trip-actions">'+(rsvp?'<button class="btn sm" data-act="guests" data-d="1">Add guest</button>'+
+        '<button class="btn sm quiet" data-act="rsvp-out">Remove RSVP</button>':
+        '<button class="btn sm primary" data-act="rsvp-in">I’m coming</button>')+'</div>'+
+      '<p class="trip-item-meta">'+headCount(ev)+' RSVP’d in the app; approximately 22 expected overall.'+
+      (rsvp&&rsvp.guests? ' '+esc(rsvp.guests)+' additional guest(s) on your RSVP.':"")+'</p></div></section>'+
+    '<section class="trip-section">'+tripPanelHeading("Trip essentials")+'<div class="trip-grid">'+
+      '<div class="trip-card"><div class="trip-label">Dates</div><div class="trip-value">Thu 28 – Sun 31 Jan</div>'+
+        '<p class="trip-muted">Two full days of skiing are planned.</p></div>'+
+      '<div class="trip-card"><div class="trip-label">Mountain</div><div class="trip-value">SilverStar</div>'+
+        '<p class="trip-muted">Near Vernon, BC. Non-skiers welcome.</p></div>'+
+      '<div class="trip-card"><div class="trip-label">Accommodation</div><div class="trip-value">Connected duplex</div>'+
+        '<p class="trip-muted">Booked, up to 22 guests. Ski runs in the backyard.</p></div>'+
+      '<div class="trip-card"><div class="trip-label">From Vancouver</div><div class="trip-value">5–6+ hours</div>'+
+        '<p class="trip-muted">Allow extra time for winter roads.</p></div></div>'+
+      '<div class="trip-linklist">'+tripExternal(t.accommodation,"See the Airbnb")+
+        tripExternal(t.liftTickets,"Buy lift tickets")+'</div></section>'+
+    '<section class="trip-section">'+tripPanelHeading("Suggested weekend")+
+      '<div class="trip-card">'+
+      '<div class="trip-day"><b>THU 28</b><div>Leave after work, arrive and settle into the house.</div></div>'+
+      '<div class="trip-day"><b>FRI 29</b><div>Ski all day, including lunch stops at the house. Team dinner and games afterward.</div></div>'+
+      '<div class="trip-day"><b>SAT 30</b><div>Second full ski day, more activities and the house competition.</div></div>'+
+      '<div class="trip-day"><b>SUN 31</b><div>Check out and drive home. Friday-evening arrivals can ski Sunday instead.</div></div></div>'+
+      '<div class="trip-note" style="margin-top:10px">Some guests may ski one day or not at all. Ski-in/ski-out access means lunch breaks at the house. No pets are permitted.</div></section>'+
+    '<section class="trip-section">'+tripPanelHeading("Plan your weekend")+
+      tripButton("cars","Cars & carpools",tripCars(ev).length+" vehicles listed")+
+      tripButton("rooms","Room assignments",tripRooms(ev).length+" bedrooms on the trip board")+
+      tripButton("bringing","Who’s bringing what","Groceries, gear and shared supplies")+
+      tripButton("games","House competition","Games, captains and points")+
+      tripButton("more","Everything else","Travel times, costs and tasks")+'</section>'+
+    '<section class="trip-section"><div class="trip-card">'+
+      '<div class="trip-value">A few reminders</div>'+
+      '<p class="trip-muted">Buy one- or two-day lift tickets early. If you need ski or snowboard gear, ask the group or check Marketplace.</p>'+
+      '<p class="trip-muted">Couples get bedroom priority, with sleeping schedules considered. Extra air mattresses may be needed.</p>'+
+      '<p class="trip-muted">Have questions or game ideas? Message Pat directly.</p>'+
+      '<div class="trip-linklist">'+tripExternal(t.sharedDoc,"Read original announcement")+'</div>'+
+    '</div></section>';
+}
+function tripCarOwn(car){return tripHost()||String(car.driver||"").toLowerCase()===String(state.me||"").toLowerCase();}
+function tripVehicleForm(car){
+  const id=car?car.id:"new", c=car||{driver:state.me||"",label:"Car",notes:"",seats:null};
+  return '<form class="trip-card trip-form" data-form="ss-car" data-id="'+esc(id)+'"><div class="trip-value">'+(car?"Edit vehicle":"Add a vehicle")+'</div>'+
+    '<div class="field"><label class="fld" for="ss-driver-'+esc(id)+'">Driver</label><input id="ss-driver-'+esc(id)+'" required value="'+esc(c.driver)+'"></div>'+
+    '<div class="row" style="margin-top:12px"><div><label class="fld" for="ss-label-'+esc(id)+'">Vehicle</label>'+
+      '<input id="ss-label-'+esc(id)+'" value="'+esc(c.label||"Car")+'"></div>'+
+      '<div><label class="fld" for="ss-seats-'+esc(id)+'">Passenger seats</label>'+
+      '<input id="ss-seats-'+esc(id)+'" type="number" min="0" max="30" placeholder="TBD" value="'+(tripSeats(c)===null?"":tripSeats(c))+'"></div></div>'+
+    '<div class="field"><label class="fld" for="ss-car-note-'+esc(id)+'">Pickup and departure details</label>'+
+    '<textarea id="ss-car-note-'+esc(id)+'" placeholder="Leaving Thursday after work…">'+esc(c.notes||"")+'</textarea></div>'+
+    '<div class="actions-row"><button class="btn primary" type="submit">Save vehicle</button>'+
+    '<button class="btn quiet" type="button" data-act="ss-cancel-form">Cancel</button></div></form>';
+}
+function viewTripCars(ev){
+  const cars=tripCars(ev);
+  const cards=cars.map(c=>{
+    if(state.ui.ssCarEdit===c.id) return tripVehicleForm(c);
+    const riders=tripRiders(c),capacity=tripSeats(c),remaining=capacity===null?null:Math.max(0,capacity-riders.length),
+      own=tripCarOwn(c),isPassenger=riders.some(n=>String(n).toLowerCase()===String(state.me).toLowerCase());
+    return '<article class="trip-card"><div class="trip-label">Driver</div><div class="trip-value">'+esc(c.driver||"TBD")+'</div>'+
+      '<div class="trip-muted">'+esc(c.label||"Vehicle")+' · '+
+        (remaining===null?"Passenger capacity not confirmed":remaining+" of "+capacity+" passenger seats available")+'</div>'+
+      (c.notes?'<p class="trip-muted">'+esc(c.notes)+'</p>':"")+
+      '<div class="trip-people">'+(riders.length?riders.map(n=>'<span class="trip-person">'+esc(n)+
+        ((own||n===state.me)?'<button type="button" aria-label="Remove passenger" data-act="ss-remove-rider" data-id="'+esc(c.id)+'" data-rider="'+esc(n)+'">×</button>':"")+
+        '</span>').join(""):'<span class="trip-item-meta">No passengers assigned yet</span>')+'</div>'+
+      '<div class="trip-actions">'+
+        (!isPassenger && c.driver!==state.me && (remaining===null||remaining>0)?'<button class="btn sm primary" data-act="ss-join-car" data-id="'+esc(c.id)+'">'+(remaining===null?"Request a spot":"Join vehicle")+'</button>':"")+
+        (isPassenger?'<button class="btn sm" data-act="ss-remove-rider" data-id="'+esc(c.id)+'" data-rider="'+esc(state.me)+'">Leave vehicle</button>':"")+
+        (own?'<button class="btn sm" data-act="ss-edit-car" data-id="'+esc(c.id)+'">Edit</button>':"")+
+        (own?'<button class="btn sm danger" data-act="ss-delete-car" data-id="'+esc(c.id)+'">Remove vehicle</button>':"")+
+      '</div>'+
+      (own?'<form data-form="ss-add-rider" data-id="'+esc(c.id)+'" class="trip-inline">'+
+        '<label class="sr-only" for="ss-rider-'+esc(c.id)+'">Passenger</label>'+
+        '<input id="ss-rider-'+esc(c.id)+'" required placeholder="Add passenger by name">'+
+        '<button class="btn sm" type="submit">Add person</button></form>':"")+'</article>';
+  }).join("");
+  return '<section class="trip-section">'+tripPanelHeading("Cars & carpools",cars.length+" vehicles")+
+    '<p class="trip-muted" style="margin-bottom:14px">Drivers can update passenger seats, departure times and pickup locations. Others can add their own vehicle or join a car.</p>'+
+    '<div class="trip-list">'+(cards||'<p class="empty">No cars yet.</p>')+'</div>'+
+    '<div class="trip-section">'+(state.ui.ssCarEdit==="new"?tripVehicleForm(null):
+      '<button class="btn primary block" data-act="ss-new-car">Add another vehicle</button>')+'</div>'+
+    '<p class="trip-note" style="margin-top:12px">Initial vehicle list: Pat, Jer, Thomas, Jonah, and Nelson (rental). These are placeholders until drivers confirm details. For separate return plans, use Travel in More.</p></section>';
+}
+function tripSaveCar(id){
+  const ev=currentEvent();if(!ev)return;
+  const driver=val("ss-driver-"+id),label=val("ss-label-"+id)||"Vehicle",notes=val("ss-car-note-"+id),raw=val("ss-seats-"+id);
+  const seats=raw===""?null:Number(raw);
+  if(!driver||seats!==null&&(!Number.isInteger(seats)||seats<0||seats>30)){
+    state.ui.error="Add a driver and a valid passenger seat count.";render();return;
+  }
+  if(id==="new"){
+    const car={id:uid(),driver,label,notes,seats,riders:[]};
+    state.ui.ssCarEdit=null;
+    mutate(e=>{if(!tripCars(e).some(c=>c.id===car.id))tripCars(e).push(car);});
+  }else{
+    const original=tripCars(ev).find(c=>c.id===id);
+    if(!original||!tripCarOwn(original))return;
+    if(seats!==null&&seats<tripRiders(original).length){announce("There are more passengers than seats.");return;}
+    state.ui.ssCarEdit=null;
+    mutate(e=>{const c=tripCars(e).find(c=>c.id===id);if(c)Object.assign(c,{driver,label,notes,seats});});
+  }
+  announce("Vehicle saved");
+}
+function tripJoinCar(id,name){
+  const ev=currentEvent(),n=String(name||state.me||"").trim().replace(/\s+/g," ");if(!ev||!n)return;
+  const c=tripCars(ev).find(c=>c.id===id);if(!c)return;
+  if(n.toLowerCase()===String(c.driver).toLowerCase()){announce("The driver is already counted.");return;}
+  if(tripCars(ev).some(other=>other.id!==id&&tripRiders(other).some(p=>p.toLowerCase()===n.toLowerCase()))){
+    announce("That person is already in another car.");return;
+  }
+  const seat=tripSeats(c);
+  if(seat!==null&&tripRiders(c).length>=seat){announce("No seats left in that car.");return;}
+  mutate(e=>{const target=tripCars(e).find(c=>c.id===id);if(!target)return;
+    const r=tripRiders(target),lim=tripSeats(target);
+    if(!r.some(x=>x.toLowerCase()===n.toLowerCase())&&(lim===null||r.length<lim))r.push(n);
+  });
+  announce("Passenger listed. Confirm details with the driver.");
+}
+function tripRemoveRider(id,n){
+  const ev=currentEvent();if(!ev)return;
+  const car=tripCars(ev).find(c=>c.id===id);
+  if(!car||!tripCarOwn(car)&&String(n).toLowerCase()!==String(state.me).toLowerCase())return;
+  mutate(e=>{const c=tripCars(e).find(c=>c.id===id);if(c)c.riders=tripRiders(c).filter(x=>x!==n);});
+}
+function tripRemoveCar(id){
+  const ev=currentEvent();if(!ev)return;
+  const car=tripCars(ev).find(c=>c.id===id);if(!car||!tripCarOwn(car))return;
+  if(tripRiders(car).length&&!confirm("Remove this car and its passenger list?"))return;
+  mutate(e=>{e.cars=tripCars(e).filter(c=>c.id!==id);});announce("Car removed");
+}
+function tripRoomPeople(room){
+  if(Array.isArray(room.people))return room.people.filter(Boolean);
+  if(Array.isArray(room.occupants))return room.occupants.filter(Boolean);
+  if(typeof room.occupants==="string")return room.occupants.split(",").map(x=>x.trim()).filter(Boolean);
+  return [];
+}
+function tripRoomForm(r){
+  const id=r?r.id:"new",a=r||{name:"",side:"",capacity:"",people:[],notes:""};
+  return '<form data-form="ss-room" data-id="'+esc(id)+'" class="trip-card trip-form"><div class="trip-value">'+(r?"Edit bedroom":"Add bedroom")+'</div>'+
+    '<div class="field"><label class="fld" for="ss-room-name-'+esc(id)+'">Bedroom name</label>'+
+      '<input required id="ss-room-name-'+esc(id)+'" placeholder="e.g. Bedroom 1 · King" value="'+esc(a.name||a.title||"")+'"></div>'+
+    '<div class="row" style="margin-top:12px"><div><label class="fld" for="ss-room-side-'+esc(id)+'">Side</label>'+
+      '<select id="ss-room-side-'+esc(id)+'">'+["","Side A","Side B"].map(x=>'<option value="'+esc(x)+'"'+((a.side||"")===x?" selected":"")+'>'+esc(x||"TBD")+'</option>').join("")+'</select></div>'+
+    '<div><label class="fld" for="ss-room-cap-'+esc(id)+'">Sleeps</label><input type="number" min="1" max="25" placeholder="TBD" id="ss-room-cap-'+esc(id)+'" value="'+esc(a.capacity||"")+'"></div></div>'+
+    '<div class="field"><label class="fld" for="ss-room-people-'+esc(id)+'">Assigned people (comma-separated)</label>'+
+      '<input id="ss-room-people-'+esc(id)+'" placeholder="e.g. Pat, Guest" value="'+esc(tripRoomPeople(a).join(", "))+'"></div>'+
+    '<div class="field"><label class="fld" for="ss-room-note-'+esc(id)+'">Notes</label>'+
+      '<textarea id="ss-room-note-'+esc(id)+'">'+esc(a.notes||"")+'</textarea></div>'+
+    '<div class="actions-row"><button class="btn primary" type="submit">Save bedroom</button>'+
+      '<button class="btn quiet" type="button" data-act="ss-cancel-form">Cancel</button></div></form>';
+}
+function viewTripRooms(ev){
+  const rooms=tripRooms(ev),admin=tripHost();
+  const cards=rooms.map(r=>{
+    if(state.ui.ssRoomEdit===r.id)return tripRoomForm(r);
+    return '<div class="trip-card"><div class="trip-label">'+esc(r.side||"Side TBD")+'</div>'+
+      '<div class="trip-value">'+esc(r.name||r.title||"Bedroom")+'</div>'+
+      '<p class="trip-muted">'+(r.capacity?"Sleeps "+esc(r.capacity):"Capacity TBD")+'</p>'+
+      '<div class="trip-people">'+(tripRoomPeople(r).length?tripRoomPeople(r).map(n=>'<span class="trip-person">'+esc(n)+'</span>').join(""):
+        '<span class="trip-item-meta">Not assigned yet</span>')+'</div>'+
+      (r.notes?'<p class="trip-muted">'+esc(r.notes)+'</p>':"")+
+      (admin?'<div class="trip-actions"><button class="btn sm" data-act="ss-edit-room" data-id="'+esc(r.id)+'">Edit</button>'+
+        '<button class="btn sm danger" data-act="ss-delete-room" data-id="'+esc(r.id)+'">Remove</button></div>':"")+
+      '</div>';
+  }).join("");
+  return '<section class="trip-section">'+tripPanelHeading("Bedrooms",rooms.length+" listed")+
+    '<p class="trip-muted">Couples get priority for bedrooms. Similar sleep schedules will be grouped when possible; air mattresses may be needed for the final headcount.</p>'+
+    '<div class="trip-list" style="margin-top:14px">'+(cards||'<p class="empty">The room list has not yet been added to this trip event. Existing room allocations have not been changed.</p>')+'</div>'+
+    (admin?'<div class="trip-section">'+(state.ui.ssRoomEdit==="new"?tripRoomForm(null):
+      '<button class="btn primary block" data-act="ss-new-room">Add bedroom</button>')+'</div>':"")+'</section>';
+}
+function tripSaveRoom(id){
+  const ev=currentEvent();if(!ev||!tripHost())return;
+  const name=val("ss-room-name-"+id),side=val("ss-room-side-"+id),raw=val("ss-room-cap-"+id),
+    capacity=raw===""?null:Number(raw),notes=val("ss-room-note-"+id),
+    people=val("ss-room-people-"+id).split(",").map(x=>x.trim()).filter(Boolean);
+  if(!name||capacity!==null&&(!Number.isInteger(capacity)||capacity<1||capacity>25)){announce("Check the bedroom name and capacity.");return;}
+  if(id==="new"){
+    const room={id:uid(),name,side,capacity,people,notes};state.ui.ssRoomEdit=null;
+    mutate(e=>{if(!tripRooms(e).some(r=>r.id===room.id))tripRooms(e).push(room);});
+  }else{
+    state.ui.ssRoomEdit=null;
+    mutate(e=>{const r=tripRooms(e).find(r=>r.id===id);if(r)Object.assign(r,{name,side,capacity,people,notes});});
+  }
+  announce("Bedroom saved");
+}
+function tripTeamForm(team){
+  const id=team?team.id:"new",t=team||{name:"",captain:"",theme:"",members:[]};
+  return '<form data-form="ss-team" data-id="'+esc(id)+'" class="trip-card trip-form">'+
+    '<div class="trip-value">'+(team?"Edit team":"Add a team")+'</div>'+
+    '<div class="field"><label class="fld" for="ss-team-name-'+esc(id)+'">Team name</label>'+
+      '<input id="ss-team-name-'+esc(id)+'" required value="'+esc(t.name)+'"></div>'+
+    '<div class="row" style="margin-top:12px"><div><label class="fld" for="ss-team-captain-'+esc(id)+'">Captain</label>'+
+      '<input id="ss-team-captain-'+esc(id)+'" value="'+esc(t.captain||"")+'"></div>'+
+    '<div><label class="fld" for="ss-team-theme-'+esc(id)+'">Theme</label>'+
+      '<input id="ss-team-theme-'+esc(id)+'" value="'+esc(t.theme||"")+'"></div></div>'+
+    '<div class="field"><label class="fld" for="ss-team-members-'+esc(id)+'">Members (comma-separated)</label>'+
+      '<input id="ss-team-members-'+esc(id)+'" value="'+esc((t.members||[]).join(", "))+'"></div>'+
+    '<div class="actions-row"><button class="btn primary" type="submit">Save team</button>'+
+      '<button class="btn quiet" type="button" data-act="ss-cancel-form">Cancel</button></div></form>';
+}
+function tripScore(ev,id){return tripScores(ev).filter(x=>x.teamId===id).reduce((n,x)=>n+(Number(x.value)||0),0);}
+function viewTripGames(ev){
+  const teams=tripTeams(ev),scores=tripScores(ev),games=tripGames(ev),admin=tripHost();
+  const teamCards=teams.slice().sort((a,b)=>tripScore(ev,b.id)-tripScore(ev,a.id)).map(t=>
+    (state.ui.ssTeamEdit===t.id?tripTeamForm(t):'<div class="trip-card"><div style="display:flex;justify-content:space-between;gap:12px;align-items:start">'+
+      '<div><div class="trip-value">'+esc(t.name)+'</div><p class="trip-muted">Captain: '+esc(t.captain||"TBD")+
+        (t.theme?' · '+esc(t.theme):'')+'</p>'+
+        '<p class="trip-item-meta">'+esc((t.members||[]).join(", ")||"Members TBD")+'</p></div>'+
+      '<div class="trip-score">'+tripScore(ev,t.id)+'</div></div>'+
+      (admin?'<div class="trip-actions"><button class="btn sm" data-act="ss-edit-team" data-id="'+esc(t.id)+'">Edit team</button></div>':"")+
+    '</div>')).join("");
+  const pointsForm='<form class="trip-card trip-form" data-form="ss-points"><div class="trip-value">Award house points</div>'+
+    '<div class="row" style="margin-top:12px"><div><label class="fld" for="ss-points-team">Team</label>'+
+    '<select id="ss-points-team"><option value="">Select</option>'+teams.map(t=>'<option value="'+esc(t.id)+'">'+esc(t.name)+'</option>').join("")+'</select></div>'+
+    '<div><label class="fld" for="ss-points-value">Points</label><input id="ss-points-value" type="number" step="1" value="10"></div></div>'+
+    '<div class="field"><label class="fld" for="ss-points-reason">Reason</label>'+
+    '<input id="ss-points-reason" required placeholder="e.g. Karaoke win"></div>'+
+    '<div class="actions-row"><button class="btn primary" type="submit">Add points</button>'+
+    '<button class="btn quiet" data-act="ss-cancel-form" type="button">Cancel</button></div></form>';
+  const gameForm='<form class="trip-card trip-form" data-form="ss-game">'+
+    '<div class="trip-value">Add a competition idea</div>'+
+    '<div class="field"><label class="fld" for="ss-game-title">Game</label><input id="ss-game-title" required></div>'+
+    '<div class="field"><label class="fld" for="ss-game-kind">Category</label>'+
+    '<select id="ss-game-kind"><option>All ages</option><option>Outdoor</option><option>Optional drinking</option><option>To be decided</option></select></div>'+
+    '<div class="field"><label class="fld" for="ss-game-note">Details</label><textarea id="ss-game-note"></textarea></div>'+
+    '<div class="actions-row"><button class="btn primary" type="submit">Add idea</button>'+
+    '<button class="btn quiet" data-act="ss-cancel-form" type="button">Cancel</button></div></form>';
+  return '<section class="trip-section">'+tripPanelHeading("House competition")+
+    '<div class="trip-card"><div class="trip-value">Hogwarts rules. Mountain edition.</div>'+
+    '<p class="trip-muted">Two teams, possibly four, with captains and an optional impartial referee. Challenges earn points throughout the weekend.</p>'+
+    '<p class="trip-note" style="margin-top:12px">All drinking games are optional. Non-alcoholic alternatives are welcome.</p></div>'+
+    '<div class="trip-section">'+tripPanelHeading("Scoreboard",teams.length+" teams")+
+      '<div class="trip-list">'+(teamCards||'<p class="empty">Teams and captains will be announced soon.</p>')+'</div>'+
+      (admin?'<div class="trip-actions">'+
+        (state.ui.ssTeamEdit==="new"?tripTeamForm(null):'<button class="btn sm" data-act="ss-new-team">Create team</button>')+
+        (teams.length?(state.ui.ssShowPoints?pointsForm:'<button class="btn sm primary" data-act="ss-open-points">Award points</button>'):"")+
+      '</div>':"")+'</div>'+
+    (scores.length?'<div class="trip-section">'+tripPanelHeading("Recent results")+
+      '<div class="trip-card">'+scores.slice().reverse().slice(0,12).map(x=>{
+        const team=teams.find(t=>t.id===x.teamId);
+        return '<div class="trip-day"><b>'+(x.value>0?"+":"")+esc(x.value)+'</b><div>'+
+          esc((team?team.name:"Unknown team")+" — "+x.reason)+
+          (admin?' <button class="linkbtn mutedlink" data-act="ss-remove-score" data-id="'+esc(x.id)+'">Undo</button>':"")+
+        '</div></div>';
+      }).join("")+'</div></div>':"")+
+    '<div class="trip-section">'+tripPanelHeading("Competition ideas",games.length+" listed")+
+      '<div class="trip-list">'+games.map(g=>'<div class="trip-card"><div class="trip-label">'+esc(g.kind||"Idea")+'</div>'+
+        '<div class="trip-value">'+esc(g.title)+'</div>'+(g.note?'<p class="trip-muted">'+esc(g.note)+'</p>':"")+
+        (admin?'<div class="trip-actions"><button class="btn sm quiet" data-act="ss-delete-game" data-id="'+esc(g.id)+'">Remove</button></div>':"")+
+      '</div>').join("")+'</div>'+
+      (admin?'<div class="trip-section">'+(state.ui.ssShowGame?gameForm:
+        '<button class="btn primary block" data-act="ss-open-game">Add another idea</button>')+'</div>':"")+
+    '</div></section>';
+}
+function viewTripMore(ev){
+  return '<section class="trip-section">'+tripPanelHeading("More trip details")+
+    tripButton("rooms","Bedrooms","Rooms and sleeping assignments")+
+    tripButton("travel","Travel plans","Departure and return timing")+
+    tripButton("todo","Activities & tasks","Trip ideas and things to organize")+
+    tripButton("costs","Shared expenses","Keep track of group costs")+
+    '<div class="trip-card" style="margin-top:12px"><div class="trip-value">Sharing and privacy</div>'+
+    '<p class="trip-muted">Anyone with the trip link can view and update shared details. Use first names only, and avoid posting personal phone numbers or sensitive details.</p></div>'+
+    '</section>';
+}
+function tripSaveTeam(id){
+  if(!tripHost())return;
+  const name=val("ss-team-name-"+id),captain=val("ss-team-captain-"+id),theme=val("ss-team-theme-"+id),
+    members=val("ss-team-members-"+id).split(",").map(x=>x.trim()).filter(Boolean);
+  if(!name){announce("Enter a team name.");return;}
+  state.ui.ssTeamEdit=null;
+  if(id==="new"){const team={id:uid(),name,captain,theme,members};
+    mutate(e=>{if(!tripTeams(e).some(t=>t.id===team.id))tripTeams(e).push(team);});
+  }else mutate(e=>{const t=tripTeams(e).find(t=>t.id===id);if(t)Object.assign(t,{name,captain,theme,members});});
+  announce("Team saved");
+}
+function tripAddPoints(){
+  if(!tripHost())return;
+  const teamId=val("ss-points-team"),value=Number(val("ss-points-value")),reason=val("ss-points-reason");
+  if(!tripTeams(currentEvent()).some(t=>t.id===teamId)||!Number.isInteger(value)||value===0||Math.abs(value)>1000||!reason){
+    announce("Choose a team, whole-number points and a reason.");return;
+  }
+  const entry={id:uid(),teamId,value,reason,by:state.me,at:new Date().toISOString()};
+  state.ui.ssShowPoints=false;
+  mutate(e=>{if(!tripScores(e).some(s=>s.id===entry.id))tripScores(e).push(entry);});
+  announce("Points saved");
+}
+function tripAddGame(){
+  if(!tripHost())return;
+  const title=val("ss-game-title"),kind=val("ss-game-kind"),note=val("ss-game-note");
+  if(!title){announce("Enter a game name.");return;}
+  const game={id:uid(),title,kind,note};state.ui.ssShowGame=false;
+  mutate(e=>{if(!tripGames(e).some(g=>g.id===game.id))tripGames(e).push(game);});
+  announce("Game added");
+}
+document.addEventListener("click",e=>{
+  const el=e.target.closest("[data-act]");if(!el||!el.dataset.act.startsWith("ss-"))return;
+  const a=el.dataset.act,id=el.dataset.id,ev=currentEvent();if(!ev||!tripIsSilverstar(ev))return;
+  if(a==="ss-new-car"){state.ui.ssCarEdit="new";render();}
+  else if(a==="ss-edit-car"){const c=tripCars(ev).find(c=>c.id===id);if(c&&tripCarOwn(c)){state.ui.ssCarEdit=id;render();}}
+  else if(a==="ss-delete-car")tripRemoveCar(id);
+  else if(a==="ss-join-car")tripJoinCar(id);
+  else if(a==="ss-remove-rider")tripRemoveRider(id,el.dataset.rider);
+  else if(a==="ss-new-room"&&tripHost()){state.ui.ssRoomEdit="new";render();}
+  else if(a==="ss-edit-room"&&tripHost()){state.ui.ssRoomEdit=id;render();}
+  else if(a==="ss-delete-room"&&tripHost()){
+    if(confirm("Remove this room?"))mutate(e=>{e.rooms=tripRooms(e).filter(r=>r.id!==id);});
+  }
+  else if(a==="ss-new-team"&&tripHost()){state.ui.ssTeamEdit="new";render();}
+  else if(a==="ss-edit-team"&&tripHost()){state.ui.ssTeamEdit=id;render();}
+  else if(a==="ss-open-points"&&tripHost()){state.ui.ssShowPoints=true;render();}
+  else if(a==="ss-remove-score"&&tripHost())mutate(e=>{e.scores=tripScores(e).filter(x=>x.id!==id);});
+  else if(a==="ss-open-game"&&tripHost()){state.ui.ssShowGame=true;render();}
+  else if(a==="ss-delete-game"&&tripHost())mutate(e=>{e.games=tripGames(e).filter(g=>g.id!==id);});
+  else if(a==="ss-cancel-form"){
+    state.ui.ssCarEdit=null;state.ui.ssRoomEdit=null;state.ui.ssTeamEdit=null;state.ui.ssShowPoints=false;state.ui.ssShowGame=false;
+    render();
+  }
+});
+document.addEventListener("submit",e=>{
+  const form=e.target.closest("[data-form]");if(!form||!form.dataset.form.startsWith("ss-"))return;
+  e.preventDefault();const k=form.dataset.form,id=form.dataset.id,ev=currentEvent();
+  if(!ev||!tripIsSilverstar(ev))return;
+  if(k==="ss-car")tripSaveCar(id);
+  else if(k==="ss-add-rider"){
+    const c=tripCars(ev).find(c=>c.id===id);
+    if(c&&tripCarOwn(c))tripJoinCar(id,val("ss-rider-"+id));
+  }
+  else if(k==="ss-room")tripSaveRoom(id);
+  else if(k==="ss-team")tripSaveTeam(id);
+  else if(k==="ss-points")tripAddPoints();
+  else if(k==="ss-game")tripAddGame();
+});
+
 /* ============================================================
    Events wiring — one delegated listener for the whole app
    ============================================================ */
@@ -2050,7 +2561,7 @@ document.addEventListener("change", e => {
 document.addEventListener("keydown", e => {
   const tab = e.target.closest('[role="tab"]');
   if(!tab) return;
-  const order = TAB_KEYS;
+  const order = tripIsSilverstar(currentEvent()) ? ["overview","cars","bringing","games","more"] : ["bringing","todo","travel","costs"];
   const i = order.indexOf(tab.dataset.tab);
   let next = null;
   if(e.key === "ArrowRight" || e.key === "ArrowDown") next = order[(i + 1) % order.length];
@@ -2074,14 +2585,16 @@ state.tab = TAB_KEYS.includes(local.tab) ? local.tab : "bringing";
 
 /* Shared links carry #e=<event id> so they open straight into the event. */
 const hashMatch = /[#&]e=([A-Za-z0-9_-]+)/.exec(location.hash || "");
-if(hashMatch){ state.currentId = hashMatch[1]; state.view = "event"; }
+if(hashMatch){ state.currentId = hashMatch[1]; state.view = "event"; if(hashMatch[1] === "silverstar2027") state.tab="overview"; }
 
 if(CLOUD){
   render();
-  cloudLoad();
-  subscribeRT();
+  (async()=>{await ensureSilverstarEvent();await cloudLoad();subscribeRT();})();
 } else {
-  state.events = loadDemoEvents();
+  state.events=loadDemoEvents();
+  if(state.currentId==="silverstar2027" && !state.events.some(e=>e.id==="silverstar2027")){
+    state.events.unshift(makeSilverstarEvent());saveDemoEvents();
+  }
   render();
 }
 </script>
