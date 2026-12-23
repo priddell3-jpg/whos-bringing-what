@@ -150,9 +150,43 @@ async function sharedSections(a,b){
  b.run("setTab('bringing')");assert.match(b.app.innerHTML,/Breakfast supplies/);
  assert.equal(b.run('localStorage.getItem(EKEY)'),undefined);
  assert.deepEqual(blob.cars,cars);assert.deepEqual(blob.competition,competition);
+ const priorItems=structuredClone(blob.items);
+ a.run("setTab('more')");assert.match(a.app.innerHTML,/Groceries/);
+ for(const s of [a,b]){
+   s.run("setTab('groceries')");
+   assert.match(s.app.innerHTML,/two vegetarians/);
+   assert.match(s.app.innerHTML,/Saf’s taking the lead on one dinner/);
+   assert.equal(s.run("groceryMatch({items:[{title:'Aluminum foil'}],groceries:[]},'Tin foil','new')").includes('Bringing'),true);
+ }
+ a.fill('food-new','Eggs');a.fill('qty-new','2 dozen');a.submit('ss-grocery','new');
+ b.fill('food-new','Bread');b.fill('qty-new','3 loaves');b.submit('ss-grocery','new');
+ await Promise.all([a.flush(),b.flush()]);await refresh();
+ assert.equal(blob.groceries.length,2);
+ const eggs=blob.groceries.find(r=>r.title==='Eggs').id,bread=blob.groceries.find(r=>r.title==='Bread').id;
+ b.fill('food-new','eggs');b.submit('ss-grocery','new');await b.flush();
+ assert.equal(blob.groceries.length,2);assert.match(b.messages.at(-1),/Already on/);
+ b.click('ss-food-edit',eggs);b.fill('food-'+eggs,'Eggs');b.fill('qty-'+eggs,'3 dozen');b.submit('ss-grocery',eggs);
+ await b.flush();await a.refresh();
+ assert.match(a.app.innerHTML,/3 dozen/);
+ a.click('ss-food-shop',eggs);b.click('ss-food-home',eggs);
+ await Promise.all([a.flush(),b.flush()]);await refresh();
+ const eggRow=()=>blob.groceries.find(r=>r.id===eggs);
+ const shopper=eggRow().who==='Pat'?a:b;
+ assert.ok(['Pat','Bea'].includes(eggRow().who));
+ shopper.click('ss-food-done',eggs);await shopper.flush();await refresh();
+ assert.equal(eggRow().done,true);assert.match(b.app.innerHTML,/Bought or packed/);
+ shopper.click('ss-food-done',eggs);shopper.click('ss-food-release',eggs);await shopper.flush();
+ assert.equal(eggRow().who,null);
+ b.click('ss-food-home',bread);await b.flush();await a.refresh();
+ assert.match(a.app.innerHTML,/From home · Bea/);
+ assert.equal((await post('groceries',blob.groceries.filter(r=>r.id!==bread))).status,422);
+ b.click('ss-food-remove',bread);await b.flush();assert.equal(blob.groceries.length,1);
+ assert.deepEqual(blob.items,priorItems);
+ console.log('PASS: grocery edits, cross-list foil check, simultaneous claims, shopping, packing, undo and release.');
+ b.run("setTab('bringing')");
  const c=session('Cory');await c.refresh();
  c.run('setTab("rooms")');assert.match(c.app.innerHTML,/Garden room/);
- for(const tab of ['overview','cars','bringing','games','rooms','todo','more','travel','costs']){
+ for(const tab of ['overview','cars','bringing','games','rooms','todo','more','travel','costs','groceries']){
    c.run('setTab('+JSON.stringify(tab)+')');
    assert.match(c.app.innerHTML,/Shared with the group/);
    assert.doesNotMatch(c.app.innerHTML,/stay on this device|On this device|ss-new-room/);

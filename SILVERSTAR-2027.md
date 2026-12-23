@@ -8,6 +8,10 @@ Anyone with the link can see the trip, including packing lists, travel plans and
 
 Thursday through Sunday plans and village links are on Home. The Games tab shows the rules, each event and standings. No passengers, team memberships or captains are preselected.
 
+## Groceries
+
+Open More → Groceries to add an item and quantity. Anyone with the trip link can update the shopping list. Choose “I’ll buy it” or “From home”, then “Got it” once purchased or packed. Shared supplies stay in Bringing. The grocery form checks that list before adding an item. Keep personal dietary details in the cooking chat.
+
 ## Organizing
 
 Use Organizer sign-in in Games or More and select the private organizer file. It stays in tab memory. Only the organizer can edit bedrooms, teams and scores. Bedroom changes also update the personal summary on Home. Sign out in More when finished. Do not distribute the file to guests.

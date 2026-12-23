@@ -60,7 +60,7 @@ function validCompetition(data,people){
   });
 }
 // Publish only the selected section. The organizer file and browser session never enter the plan.
-const areas=['cars','competition','rooms','items','gearRequests','attendees','travel','tasks','ideas','expenses'];
+const areas=['cars','competition','rooms','items','gearRequests','attendees','travel','tasks','ideas','expenses','groceries'];
 const record=v=>!!v&&typeof v==='object'&&!Array.isArray(v);
 const person=n=>text(n,60)&&n.trim()===n&&n!==''&&!(n in Object.prototype);
 const names=(xs,max=80)=>Array.isArray(xs)&&xs.length<=max&&xs.every(person)&&unique(xs.map(clean));
@@ -133,6 +133,28 @@ function validList(area,next,old,actor,admin){
     }
   });
 }
+function validGroceries(next,old,actor,admin){
+  if(!rows(next,350))return false;
+  const prior=new Map(old.map(r=>[r.id,r]));
+  const ids=new Set(next.map(r=>r.id));
+  if(!admin&&old.some(r=>!ids.has(r.id)&&(r.by!==actor||r.who&&r.who!==actor)))return false;
+  if(!next.every(r=>{
+    if(!allowed(r,['id','title','qty','by','who','source','done'])||!title(r.title)||!text(r.qty,80)||typeof r.done!=='boolean')return false;
+    const was=prior.get(r.id);
+    if(was&&same(was,r))return true;
+    if(was?r.by!==was.by:r.by!==actor)return false;
+    if(r.who===null){
+      if(r.source!==''||r.done)return false;
+    }else if(!person(r.who)||!['home','shop'].includes(r.source))return false;
+    // Anyone can adjust quantities. A claimed item stays with its shopper until released.
+    if(!was)return !r.who||r.who===actor;
+    if(!admin&&was.who&&was.who!==actor){
+      return r.title===was.title&&r.source===was.source&&r.who===was.who&&r.done===was.done&&!was.done;
+    }
+    return !r.who||r.who===actor||r.who===was.who;
+  }))return false;
+  return unique(next.map(r=>clean(r.title).replace(/\s+/g,' ')));
+}
 function validSection({area,data,actor},plan,admin){
   const old=plan[area];
   if(area==='rooms')return admin&&validRooms(data);
@@ -143,6 +165,7 @@ function validSection({area,data,actor},plan,admin){
     for(const team of plan.competition?.teams||[])for(const n of [...team.members,team.captain])if(n)people.add(n);
     return area==='cars'?validCars(data,old,actor,admin,people):admin&&validCompetition(data,people);
   }
+  if(area==='groceries')return validGroceries(data,old,actor,admin);
   if(area==='travel')return validTravel(data,old,actor);
   if(area==='attendees'){
     const others=list=>list.filter(a=>clean(a.name)!==clean(actor));
@@ -156,7 +179,7 @@ async function read(){
   // Older plans have just cars and competition. Seed missing fields without writing on a read.
   const stored=file?await new Response(file.stream).json():{};
   const plan={version:'start',cars:startingCars(),competition:null,rooms:roster(),items:[],gearRequests:[],
-    attendees:[],travel:{},tasks:[],ideas:[],expenses:[],...stored};
+    attendees:[],travel:{},tasks:[],ideas:[],expenses:[],groceries:[],...stored};
   return {plan};
 }
 module.exports=async function handler(req,res){

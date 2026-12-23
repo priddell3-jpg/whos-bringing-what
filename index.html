@@ -714,7 +714,7 @@ const sb = CLOUD ? window.supabase.createClient(CONFIG.SUPABASE_URL, CONFIG.SUPA
 const uid = () => Math.random().toString(36).slice(2, 9);
 
 /* The event view's tabs, in order. Used by the tab bar, keyboard nav and boot. */
-const TAB_KEYS = ["overview","cars","rooms","bringing","games","todo","travel","costs","more"];
+const TAB_KEYS = ["overview","cars","rooms","bringing","games","todo","travel","costs","more",...(feedback?.sharedPlan?["groceries"]:[])];
 
 /* ---------- device-local: your name + where you are in the app ---------- */
 const LKEY = feedback ? "ss_feedback_guest_v1" : "wbw_local_v1";
@@ -822,7 +822,7 @@ let loadVersion = 0;
 
 // Only trip records are shared. Navigation, organizer access and unfinished forms stay in this browser.
 const sharePlan=!!feedback?.sharedPlan;
-const sharedFields=["cars","rooms","items","gearRequests","attendees","travel","tasks","ideas","expenses"];
+const sharedFields=["cars","rooms","items","gearRequests","attendees","travel","tasks","ideas","expenses","groceries"];
 let planState=null, planIssue=false, nextRead=0, adminFile="", lastPlanRead=0, lastActivity=Date.now();
 const copyJSON=value=>JSON.parse(JSON.stringify(value));
 function planSection(ev,area){
@@ -888,7 +888,7 @@ function writePlan(ev,fn,opts){
       const data=planSection(candidate,area);
       if(before===JSON.stringify(data))throw Error("conflict");
       const headers={"Content-Type":"application/json"};
-      if(credential&&(protectedArea||area==="cars"||area==="items"))headers.Authorization="Bearer "+credential;
+      if(credential&&(protectedArea||area==="cars"||area==="items"||area==="groceries"))headers.Authorization="Bearer "+credential;
       const body=JSON.stringify({area,actor,version:planState.version,data});
       const response=await fetch("/api/plan",{method:"POST",headers,redirect:"error",
         body,keepalive:body.length<15000,signal:AbortSignal.timeout(12000)});
@@ -1359,6 +1359,9 @@ function addItem(kind){
     render(); focusEl("it-title"); return;
   }
   const personal = state.ui.addMode === "packing";
+  if(sharePlan&&!personal&&ev.groceries?.some(r=>groceryKey(r.title)===groceryKey(title))){
+    announce("Already in More → Groceries. Check the quantity there.");return;
+  }
   const item = personal
     ? { id:uid(), title, note, personal:true, owner:state.me, broughtBy:null }
     : { id:uid(), title, note, broughtBy: kind === "bring" ? state.me : null };
@@ -1703,7 +1706,7 @@ function restoreForm(snap, clear){
 }
 
 // Keep tab-local drafts separate by trip, person, screen and role. Never store sign-in fields.
-const draftFields=["addOpen","addMode","expOpen","ideaOpen","travelEditing","threads","ssCarEdit","ssRoomEdit","ssRoomBase","ssTeamEdit","ssShowPoints","ssShowGame","ssScoring"];
+const draftFields=["foodEdit","addOpen","addMode","expOpen","ideaOpen","travelEditing","threads","ssCarEdit","ssRoomEdit","ssRoomBase","ssTeamEdit","ssShowPoints","ssShowGame","ssScoring"];
 const draftPrefix=LKEY+":draft:";
 let renderedKey=null, pendingRender=false;
 function draftKey(){
@@ -2585,6 +2588,7 @@ function tripSvg(name){
     share:'<path d="M12 15V3m-4 4 4-4 4 4M6 11H4v10h16V11h-2"/>',
     rooms:'<path d="M3 18v-9m18 9v-7H3m2 0V7h6v4m1 0V7h7v4M3 16h18"/>',
     travel:'<path d="m3 7 6-3 6 3 6-3v14l-6 3-6-3-6 3V7Zm6-3v14m6-11v14"/>',
+    groceries:'<path d="M3 4h3l3 12h10l2-8H7M10 20h.1M18 20h.1"/>',
     costs:'<path d="M5 4h14v17l-3-2-4 2-4-2-3 2V4Zm4 5h6m-6 4h4"/>',
     todo:'<path d="M5 4h14v17H5zM8 10l2 2 4-5m-6 9h7"/>',
     more:'<circle cx="4" cy="12" r="1"/><circle cx="12" cy="12" r="1"/><circle cx="20" cy="12" r="1"/>'
@@ -2611,11 +2615,12 @@ function viewTripEvent(ev){
     :active==="rooms"?viewTripRooms(ev)
     :active==="games"?viewTripGames(ev)
     :active==="more"?viewTripMore(ev)
+    :active==="groceries"&&sharePlan?groceryList(ev)
     :active==="todo"?tripTaskList(ev)+viewTodo(ev)
     :active==="travel"?viewTravel(ev)
     :active==="costs"?viewCosts(ev)
     :viewBringing(ev)+gearNeeded(ev);
-  const sectionNames={bringing:"Bringing",todo:"Activities & tasks",travel:"Travel plans",costs:"Shared costs"};
+  const sectionNames={groceries:"Groceries",bringing:"Bringing",todo:"Activities & tasks",travel:"Travel plans",costs:"Shared costs"};
   const heading=sectionNames[active]?'<h1 class="subpage-title">'+sectionNames[active]+'</h1>':"";
   return tripTop(ev)+
     '<main class="wrap" id="trip-main"><div role="tabpanel" id="panel-'+active+'" aria-label="'+
@@ -3212,9 +3217,92 @@ function publishPrevious(ev,key){
     else if(!e[area].some(r=>r.id===data.id))e[area].push(data);
   },{onShared:()=>{try{localStorage.setItem(marker,"1");}catch{} announce("Shared with the group");}});
 }
+function groceryKey(value){
+  const key=String(value||'').trim().toLowerCase().replace(/[\s-]+/g,"");
+  return ["foil","tinfoil","aluminumfoil","aluminiumfoil"].includes(key)?"foil":key;
+}
+function groceryMatch(ev,title,id){
+  const matches=r=>r.id!==id&&groceryKey(r.title)===groceryKey(title);
+  if(ev.groceries.some(matches))return "Already on the grocery list. Edit the quantity there.";
+  const shared=itemsOf(ev).find(r=>!r.personal&&matches(r));
+  if(shared)return shared.title+" is in Bringing. "+(shared.broughtBy?shared.broughtBy+" has it covered.":"Claim it there.");
+  return "";
+}
+function groceryForm(row){
+  const id=esc(row?.id||"new"),locked=row?.who&&row.who!==state.me&&!tripHost();
+  return `<form class="trip-card trip-form" data-form="ss-grocery" data-id="${id}">
+    <div class="row"><div><label class="fld" for="food-${id}">Item</label>
+      <input id="food-${id}" required maxlength="240" placeholder="e.g. Eggs" ${locked?"readonly":""} value="${esc(row?.title)}"></div>
+    <div><label class="fld" for="qty-${id}">Quantity</label>
+      <input id="qty-${id}" maxlength="80" placeholder="e.g. 3 dozen" value="${esc(row?.qty)}"></div></div>
+    <div class="trip-actions"><button type="submit" class="btn primary">${row?"Save changes":"Add grocery"}</button>
+    ${row?'<button type="button" class="btn" data-act="ss-food-cancel">Cancel</button>':""}</div></form>`;
+}
+function groceryList(ev){
+  const rows=ev.groceries;
+  const card=r=>{
+    if(state.ui.foodEdit?.id===r.id)return groceryForm(r);
+    const mine=r.who===state.me||tripHost(),button=(act,label)=>`<button class="btn sm" data-act="ss-food-${act}" data-id="${esc(r.id)}">${label}</button>`;
+    const status=r.who?(r.source==="home"?"From home":"Shopping")+" · "+r.who+you(r.who):"";
+    return `<article class="trip-card"><h3>${esc(r.title)}${r.qty?" · "+esc(r.qty):""}</h3>
+      ${status?'<p class="trip-muted">'+esc(status)+'</p>':""}
+      <div class="trip-actions">
+        ${!r.who?button("shop","I’ll buy it")+button("home","From home"):mine?button("done",r.done?"Undo":"Got it")+(r.done?"":button("release","Release")):""}
+        ${!r.done?button("edit","Edit"):""}
+        ${tripHost()||r.by===state.me&&(!r.who||mine)?button("remove","Remove"):""}
+      </div></article>`;
+  };
+  const section=(title,list)=>list.length?'<section class="trip-section">'+tripPanelHeading(title,list.length)+
+    '<div class="trip-list">'+list.map(card).join("")+'</div></section>':"";
+  return `<p class="trip-muted">Plan for ${competitionRoster(ev).length} people, including two vegetarians. Saf’s taking the lead on one dinner.</p>
+    <div class="trip-section">${groceryForm(null)}</div>
+    <p class="trip-muted ride-intro">Check <button class="linkbtn" data-act="set-tab" data-tab="bringing">Bringing</button> for shared supplies like foil and paper towels.</p>
+    ${rows.length?"":'<p class="empty">No groceries listed yet. Add an item, then tap “I’ll buy it” or “From home” to claim it.</p>'}
+    ${section("Needed",rows.filter(r=>!r.who))}
+    ${section("Claimed",rows.filter(r=>r.who&&!r.done))}
+    ${section("Bought or packed",rows.filter(r=>r.done))}`;
+}
+function saveGrocery(ev,id){
+  const title=val("food-"+id),qty=val("qty-"+id),by=state.me;
+  if(!title)return announce("Enter an item.");
+  const match=groceryMatch(ev,title,id);
+  if(match)return announce(match);
+  const base=state.ui.foodEdit,adding=id==="new";
+  if(!adding&&(!base||JSON.stringify(base)!==JSON.stringify(ev.groceries.find(r=>r.id===id)))){
+    return announce("This item changed. Cancel and reopen it to see the update.");
+  }
+  const row=adding?{id:uid(),title,qty,by,who:null,source:"",done:false}:{...base,title,qty};
+  if(!adding)state.ui.foodEdit=null;
+  mutateSection("groceries",e=>{
+    if(groceryMatch(e,title,id))return;
+    if(adding)e.groceries.push(row);
+    else{
+      const i=e.groceries.findIndex(r=>r.id===id);
+      if(i>=0&&JSON.stringify(e.groceries[i])===JSON.stringify(base))e.groceries[i]=row;
+    }
+  },{clear:["food-"+id,"qty-"+id]});
+}
+function groceryAction(ev,id,action){
+  if(action==="cancel"){state.ui.foodEdit=null;render();return;}
+  const row=ev.groceries.find(r=>r.id===id),me=state.me;
+  if(!row)return;
+  if(action==="edit"){state.ui.foodEdit=copyJSON(row);render();focusEl("qty-"+id);return;}
+  if(row.who&&row.who!==me&&!tripHost())return;
+  if(action==="remove"&&(!tripHost()&&row.by!==me||!confirm("Remove "+row.title+" from Groceries?")))return;
+  const before=JSON.stringify(row);
+  mutateSection("groceries",e=>{
+    const r=e.groceries.find(x=>x.id===id);
+    if(!r||JSON.stringify(r)!==before)return;
+    if(action==="remove")e.groceries=e.groceries.filter(x=>x.id!==id);
+    else if(action==="release")Object.assign(r,{source:"",who:null,done:false});
+    else if(action==="done"&&r.who)r.done=!r.done;
+    else if(!r.who&&["home","shop"].includes(action))Object.assign(r,{source:action,who:me});
+  });
+}
 function viewTripMore(ev){
   return `<section class="trip-section"><div class="section-title"><h2>More</h2></div><div class="route-list">
     ${tripButton('rooms','Bedrooms')}${tripButton('travel','Travel plans')}
+    ${sharePlan?tripButton('groceries','Groceries'):""}
     ${tripButton('costs','Shared costs')}${tripButton('todo','Activities & tasks')}</div>
     <section class="trip-section trip-card"><h3>${esc(state.me)}</h3><div class="trip-actions"><button class="btn" data-act="change-name">Change name</button><button class="btn" data-act="go-home">All events</button></div></section>
     ${tripHost()?tripButton("games","House games","Teams and scores"):""}${organizerPanel()}
@@ -3245,7 +3333,8 @@ document.addEventListener("click",e=>{
   const a=el.dataset.act,id=el.dataset.id,ev=currentEvent();
   if(sharePlan&&a==="ss-refresh"){syncPlan(true);return;}
   if(!ev||!tripIsSilverstar(ev))return;
-  if(a==="ss-publish")publishPrevious(ev,id);
+  if(sharePlan&&a.startsWith("ss-food-"))groceryAction(ev,id,a.slice("ss-food-".length));
+  else if(a==="ss-publish")publishPrevious(ev,id);
   else if(a==="ss-supply"){
     const target=document.getElementById(id);
     if(!target)return;
@@ -3295,7 +3384,8 @@ document.addEventListener("submit",e=>{
   const form=e.target.closest("[data-form]");if(!form||!form.dataset.form.startsWith("ss-"))return;
   e.preventDefault();const k=form.dataset.form,id=form.dataset.id,ev=currentEvent();
   if(!ev||!tripIsSilverstar(ev))return;
-  if(k==="ss-car")tripSaveCar(id);
+  if(sharePlan&&k==="ss-grocery")saveGrocery(ev,id);
+  else if(k==="ss-car")tripSaveCar(id);
   else if(k==="ss-add-rider")tripJoinCar(id,val("ss-rider-"+id));
   else if(k==="ss-room")tripSaveRoom(id);
   else if(k==="ss-team")tripSaveTeam(id);
