@@ -641,6 +641,23 @@
   .vehicle-options button[aria-pressed=true]{border-color:var(--mint);color:var(--mint);background:#224348}
   .vehicle-options button[aria-pressed=true]::before{content:"✓ "}
   .vehicle-label,.field span.fld{display:block;color:var(--mist);font-size:14px;font-weight:600;margin-top:13px}
+  .trip-roster{margin:12px 0}
+  .supply-group{margin:10px 0;border:1px solid var(--line);border-radius:14px;background:var(--card);overflow:hidden}
+  .supply-group summary{cursor:pointer;padding:16px 14px;color:var(--snow);font-size:16px;font-weight:600}
+  .supply-group summary::marker{color:var(--mint)}
+  .supply-group summary span{float:right;font-size:14px;font-weight:500;color:var(--mist);line-height:1.5}
+  .supply-group .need-list{gap:0}
+  .supply-group .need-item{border:0;border-top:1px solid var(--line-soft);border-radius:0;box-shadow:none;padding:12px 14px 4px}
+  .supply-group .irow{align-items:center;flex-wrap:wrap}
+  .supply-group .irow>.body{flex-basis:110px}
+  .supply-group .thread{margin:0;padding:0;border-top:0}
+  .supply-group .cmt-form{margin-bottom:10px}
+  .pack-guide dl{padding:0 15px 16px;font-size:15px;line-height:1.45}
+  .pack-guide dt{font-weight:600;color:var(--snow)}
+  .pack-guide dd{color:var(--mist);margin:3px 0 13px}
+  .pack-guide dd:last-child{margin-bottom:0}
+  .supply-links{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:10px}
+  .supply-links .linkbtn{font-size:14px;color:var(--mint)}
   .prior-entry{white-space:pre-line;overflow-wrap:anywhere;font-size:15px;line-height:1.55;margin:0 0 10px}
   .plan-status{margin:-5px 0 7px;font-size:13px;color:var(--mint)}.plan-status button{color:inherit;min-height:36px}
   .podium{display:grid;grid-template-columns:repeat(4,1fr);padding:14px 0;text-align:center}
@@ -1657,6 +1674,7 @@ function snapshotForm(){
     if(el.readOnly || el.disabled || el.type==="password" || el.type==="file" || el.id.startsWith("host-"))return;
     values[el.id] = (el.type === "checkbox" || el.type === "radio") ? {c:el.checked} : {v:el.value};
   });
+  document.querySelectorAll("#app details[id]").forEach(el=>{values[el.id]={open:el.open};});
   const a = document.activeElement;
   const focus = a && a.id && a.closest && a.closest("#app") ? a.id : null;
   let caret = null;
@@ -1670,6 +1688,7 @@ function restoreForm(snap, clear){
     const el = document.getElementById(id);
     if(!el || el.readOnly || el.type==="password" || el.type==="file" || el.id.startsWith("host-")) return;
     const v = snap.values[id];
+    if("open" in v){el.open=v.open;return;}
     if("c" in v){el.checked=v.c;el.closest(".cbx")?.classList.toggle("on",el.checked);}else el.value = v.v;
   });
   if(snap.focus){
@@ -1708,6 +1727,9 @@ function rememberDraft(){
     sessionStorage.setItem(renderedKey,JSON.stringify({ui,values}));
   }catch{}
 }
+document.addEventListener("toggle",event=>{
+  if(event.target.matches?.("#app details.supply-group"))rememberDraft();
+},true);
 for(const event of ["input","change"])document.addEventListener(event,e=>{
   if(e.target.closest("#app") && !e.target.closest(".organizer"))rememberDraft();
 });
@@ -1920,7 +1942,7 @@ function viewEvent(ev){
 function gearNeeded(ev){
   const cards=(ev.gearRequests||[]).map(req=>`<article class="card"><h3>${esc(req.title)}</h3><p class="hint">${esc(req.by)} · ${req.sorted?'Sorted':'Needed'}</p>
     ${threadHtml("gear",req)}${req.by===state.me?`<button class="linkbtn" data-act="gear-sort" data-id="${esc(req.id)}">${req.sorted?'Reopen':'Mark sorted'}</button>`:''}</article>`).join("");
-  return `<section class="trip-section gear-requests"><h2>Borrow gear</h2>
+  return `<section class="trip-section gear-requests"><h2 id="gear-h" tabindex="-1">Borrow gear</h2>
     <form class="trip-inline" data-form="borrow-gear"><label class="sr-only" for="gear-title">Gear you need</label><input id="gear-title" required maxlength="160" placeholder="e.g. Medium ski jacket"><button class="btn" type="submit">Request</button></form>${cards}</section>`;
 }
 function rsvpCard(ev){
@@ -1951,6 +1973,44 @@ function rsvpCard(ev){
     "</section>";
 }
 
+// The weekend supply list has stable IDs by category. Guests' additions stay at the top.
+function weekendNeeds(needed,renderList){
+  const labels={games:"Games",tech:"Music & tech",kitchen:"Kitchen",house:"House supplies"};
+  const groups=new Map(Object.keys(labels).map(k=>[k,[]]));
+  const added=[];
+  for(const item of needed){
+    const key=/^ss-(games|tech|kitchen|house)-/.exec(item.id)?.[1];
+    (groups.get(key)||added).push(item);
+  }
+  let html=added.length?renderList(added):"";
+  for(const [key,rows] of groups){
+    if(!rows.length)continue;
+    const open=!html||rows.some(r=>state.ui.threads.includes(threadKey("item",r.id)));
+    html+='<details class="supply-group" id="needs-'+key+'"'+(open?' open':'')+'>'+
+      '<summary>'+esc(labels[key])+' <span>'+rows.length+' needed</span></summary>'+renderList(rows)+'</details>';
+  }
+  return html;
+}
+function packGuide(){
+  return `<details class="supply-group pack-guide" id="pack-guide">
+    <summary>What to pack <span>For you</span></summary>
+    <dl>
+      <dt>On the mountain</dt><dd>Skis and poles or a snowboard, boots, helmet, goggles, gloves, neck warmer and backpack.</dd>
+      <dt>Layers</dt><dd>Base layers, fleece, ski jacket and pants, warm socks and winter boots.</dd>
+      <dt>At the house</dt><dd>Comfy clothes, a hoodie, slippers or slides, swimsuit and a towel for the hot tub.</dd>
+      <dt>Essentials</dt><dd>Toiletries, medication, water bottle, ID and cash.</dd>
+      <dt>Bringing an air mattress?</dt><dd>Pack a sleeping bag and a pillow too.</dd>
+    </dl>
+  </details>`;
+}
+function weekendGuests(ev){
+  const guests=competitionRoster(ev);
+  return `<section class="trip-section"><div class="section-title"><h2>Guest list</h2><span>${guests.length} people</span></div>
+    <p class="trip-muted">If you’re listed, you’re all set. No RSVP needed.</p>
+    <ul class="chips trip-roster">${guests.map(n=>'<li class="chip">'+esc(n)+esc(you(n))+'</li>').join("")}</ul>
+    <details class="supply-group" id="optional-rsvp"><summary>RSVP <span>Optional</span></summary>${rsvpCard(ev)}</details>
+  </section>`;
+}
 function viewBringing(ev){
   const items = itemsOf(ev);
   const {need, got} = statCounts(ev);
@@ -1960,8 +2020,7 @@ function viewBringing(ev){
   const silver=tripIsSilverstar(ev);
 
   /* Still needed */
-  const neededList = needed.length
-    ? '<ul class="need-list">' + needed.map(it =>
+  const renderList = rows => '<ul class="need-list">' + rows.map(it =>
         '<li class="need-item"><div class="irow"><div class="body">' +
           '<p class="t">' + esc(it.title) + "</p>" +
           (it.note ? '<p class="n">' + esc(it.note) + "</p>" : "") +
@@ -1969,7 +2028,9 @@ function viewBringing(ev){
           '<button type="button" class="btn go sm" data-act="claim" data-id="' + esc(it.id) + '">I\'ll bring this</button>' +
           ((!silver || tripHost() || it.by===state.me)?'<button type="button" class="iconbtn" data-act="remove-item" data-id="' + esc(it.id) + '" ' +
             'aria-label="Remove ' + esc(it.title) + ' from the list"><span aria-hidden="true">✕</span></button>':'') +
-        "</div></div>" + threadHtml("item", it) + "</li>").join("") + "</ul>"
+        "</div></div>" + threadHtml("item", it) + "</li>").join("") + "</ul>";
+  const neededList=needed.length
+    ? (silver&&sharePlan?weekendNeeds(needed,renderList):renderList(needed))
     : '<p class="empty">Nothing needed.</p>';
 
   /* Being brought */
@@ -2020,11 +2081,11 @@ function viewBringing(ev){
         '<form data-form="add-item" novalidate>' +
           '<div class="field" style="margin-top:14px">' +
             '<label class="fld" for="it-title">Item</label>' +
-            '<input type="text" maxlength="240" id="it-title" placeholder="' + (packing ? "e.g. Ski goggles" : "e.g. Breakfast oats") + '">' +
+            '<input type="text" maxlength="240" id="it-title" placeholder="' + (packing ? "e.g. Ski goggles" : "e.g. Extension cord") + '">' +
           "</div>" +
           '<div class="field">' +
             '<label class="fld" for="it-note">Note <span class="hint">(optional)</span></label>' +
-            '<input type="text" maxlength="1200" id="it-note" placeholder="' + (packing ? "e.g. borrowed from Ali" : "e.g. enough for ten") + '">' +
+            '<input type="text" maxlength="1200" id="it-note" placeholder="' + (packing ? "e.g. borrowed from Ali" : "e.g. 3 metres") + '">' +
           "</div>" +
           errHtml() +
           '<div class="actions-row">' +
@@ -2038,16 +2099,20 @@ function viewBringing(ev){
       "</div>"
     : '<button type="button" class="btn primary block" data-act="toggle-add" data-open="1" style="margin-top:8px">Add item</button>';
 
-  return (silver ? '' : '<div class="section">' + rsvpCard(ev) + '</div>') +
+  const quickLinks=silver&&sharePlan?`<p class="trip-muted">Tap “I’ll bring this” to claim something for the group.</p>
+    <div class="supply-links"><button class="linkbtn" data-act="ss-supply" data-id="got-h">Covered (${got})</button>
+    <button class="linkbtn" data-act="ss-supply" data-id="gear-h">Borrow gear</button>
+    <button class="linkbtn" data-act="ss-supply" data-id="pack-guide">What to pack</button></div>`:"";
+  return (silver ? quickLinks : '<div class="section">' + rsvpCard(ev) + '</div>') +
     '<div class="section" style="margin-top:12px">' + addBlock + "</div>" +
     '<section class="section" aria-labelledby="need-h">' +
       '<div class="section-head"><h2 id="need-h">Needed</h2><span class="count">' + need + "</span></div>" +
       neededList +
     "</section>" +
     '<section class="section" aria-labelledby="got-h">' +
-      '<div class="section-head"><h2 id="got-h">Covered</h2><span class="count">' + got + "</span></div>" +
+      '<div class="section-head"><h2 id="got-h" tabindex="-1">Covered</h2><span class="count">' + got + "</span></div>" +
       coveredList +
-    "</section>" +
+    "</section>" + (silver&&sharePlan?packGuide():"") +
     '<section class="section" aria-labelledby="pack-h">' +
       '<div class="section-head"><h2 id="pack-h">Packing lists</h2>' +
         '<span class="count">' + owners.length + (owners.length === 1 ? " person" : " people") + "</span></div>" +
@@ -2648,7 +2713,7 @@ function viewTripOverview(ev){
   return `${tripCover(false)}
   <section class="trip-section"><div class="section-title"><h2>Your weekend</h2><span>${esc(state.me)}</span></div>
     <div class="route-list">
-    ${tripButton("cars","Your ride",ownRide?(sameName(ownRide.driver,state.me)?"You’re driving":"Riding with "+ownRide.driver):"Find a seat or add a car")}
+    ${tripButton("cars","Your ride",ownRide?(sameName(ownRide.driver,state.me)?"You’re driving":"Riding with "+ownRide.driver):(sharePlan?"Pat will help sort rides":"Find a seat or add a car"))}
     ${tripButton("rooms","Your bedroom",room?[room.side,room.name||room.title||"Bedroom"].filter(Boolean).join(" · "):"Awaiting assignment")}
     ${tripButton("bringing","Bringing",counts.need?counts.need+" needed":counts.got?counts.got+" covered":"Add an item or borrow gear")}
     </div></section>
@@ -2657,7 +2722,7 @@ function viewTripOverview(ev){
   <section class="trip-section"><div class="section-title"><h2>Before you go</h2></div>
     <div class="trip-linklist">${tripExternal('https://www.skisilverstar.com/tickets-passes/winter-tickets/','Lift tickets')}${tripExternal('https://www.skisilverstar.com/lessons-rentals/rentals/alpine-rentals/','Ski & boot rentals')}</div></section>
   ${weekendPlan()}
-  <section class="trip-section"><div class="section-title"><h2>Guest list</h2></div>${rsvpCard(ev)}</section>`;
+  ${sharePlan?weekendGuests(ev):'<section class="trip-section"><div class="section-title"><h2>Guest list</h2></div>'+rsvpCard(ev)+'</section>'}`;
 }
 function sameName(a,b){ return String(a||"").trim().toLowerCase()===String(b||"").trim().toLowerCase(); }
 
@@ -2743,7 +2808,7 @@ function viewTripCars(ev){
       '</div></article>';
   }).join("");
   return '<section class="trip-section">'+tripPanelHeading("Cars",cars.length+" listed")+
-    '<p class="trip-muted ride-intro">Anyone can update passengers. To move someone, add them to the new car. Check with them first if they already have plans.</p>'+
+    '<p class="trip-muted ride-intro">Drivers, tap Edit car to add seats, travel plans, drivetrain and tires. Add confirmed passengers below. Pat will help with the rest.</p>'+
     (!sharePlan&&feedback?'<p class="trip-note ride-intro">Preview · Edits stay on this device. Message Pat to confirm your plans.</p>':'')+
     '<div class="trip-list">'+(cards||'<p class="empty">No cars yet.</p>')+'</div>'+
     (tripHost()||(!hasRide(ev,state.me)&&(!sharePlan||competitionRoster(ev).some(n=>sameName(n,state.me))))?'<div class="trip-section">' +(state.ui.ssCarEdit==="new"?tripVehicleForm(null):
@@ -3181,6 +3246,13 @@ document.addEventListener("click",e=>{
   if(sharePlan&&a==="ss-refresh"){syncPlan(true);return;}
   if(!ev||!tripIsSilverstar(ev))return;
   if(a==="ss-publish")publishPrevious(ev,id);
+  else if(a==="ss-supply"){
+    const target=document.getElementById(id);
+    if(!target)return;
+    if(target.tagName==="DETAILS"){target.open=true;rememberDraft();}
+    (target.querySelector("summary")||target).focus({preventScroll:true});
+    target.scrollIntoView({block:"start"});
+  }
   else if(a==="ss-new-car"){state.ui.ssCarEdit="new";render();}
   else if(a==="ss-vehicle")setVehicleOption(id,el.dataset.key,el.dataset.value);
   else if(a==="ss-village"){

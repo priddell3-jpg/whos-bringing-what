@@ -60,6 +60,14 @@ async function sharedSections(a,b){
  assert.equal((await post('rooms',[...rooms,{...rooms[0],id:'other'}],true)).status,422);
  assert.equal((await post('attendees',[{name:'Pat',guests:1}])).status,422);
  assert.equal((await post('competition',{...competition,rooms:[]},true)).status,422);
+ assert.match(a.run('viewTripOverview(currentEvent())'),/No RSVP needed/);
+ const kit=a.run(`viewBringing({...currentEvent(),items:["games","tech","kitchen","house","other"].map(
+   (k,i)=>({id:"ss-"+k+"-test",title:"Test item "+i,by:"Pat",note:"",broughtBy:null}))})`);
+ for(const title of ["Games","Music &amp; tech","Kitchen","House supplies","What to pack","Borrow gear"]){
+   assert.ok(kit.includes(title),title);
+ }
+ assert.equal((kit.match(/data-act="claim"/g)||[]).length,5);
+ assert.equal((kit.match(/<details class="supply-group" id="needs-/g)||[]).length,4);
  a.run("setTab('bringing')");b.run("setTab('bringing')");
  a.fill('it-title','Breakfast supplies');a.run("addItem('need')");
  b.fill('it-title','Tea');b.run("addItem('bring')");
