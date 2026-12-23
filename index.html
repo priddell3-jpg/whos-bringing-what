@@ -641,6 +641,7 @@
   .vehicle-options button[aria-pressed=true]{border-color:var(--mint);color:var(--mint);background:#224348}
   .vehicle-options button[aria-pressed=true]::before{content:"✓ "}
   .vehicle-label,.field span.fld{display:block;color:var(--mist);font-size:14px;font-weight:600;margin-top:13px}
+  .prior-entry{white-space:pre-line;overflow-wrap:anywhere;font-size:15px;line-height:1.55;margin:0 0 10px}
   .plan-status{margin:-5px 0 7px;font-size:13px;color:var(--mint)}.plan-status button{color:inherit;min-height:36px}
   .podium{display:grid;grid-template-columns:repeat(4,1fr);padding:14px 0;text-align:center}
   .podium div+div{border-left:1px solid var(--edge)}
@@ -785,7 +786,6 @@ function commitPreview(ev,fn){
     const latest=raw && JSON.parse(raw);
     if(Array.isArray(latest) && latest.some(e=>e.id===ev.id))state.events=latest;
   }catch{}
-  if(sharePlan&&ev.id===SILVERSTAR_ID)mergePlan(currentEvent(),{cars:ev.cars,competition:planSection(ev,"competition")});
   fn(currentEvent());
   saveDemoEvents();
 }
@@ -803,32 +803,37 @@ let writeQueue = Promise.resolve();
 let pendingWrites = 0;
 let loadVersion = 0;
 
-// The public preview shares only Cars and Games. Other tabs remain local.
+// Only trip records are shared. Navigation, organizer access and unfinished forms stay in this browser.
 const sharePlan=!!feedback?.sharedPlan;
-let planState=null, planIssue=false, nextRead=0, adminFile="", lastPlanRead=0;
+const sharedFields=["cars","rooms","items","gearRequests","attendees","travel","tasks","ideas","expenses"];
+let planState=null, planIssue=false, nextRead=0, adminFile="", lastPlanRead=0, lastActivity=Date.now();
 const copyJSON=value=>JSON.parse(JSON.stringify(value));
 function planSection(ev,area){
-  return area==="cars"?ev.cars:{teams:ev.teams,games:ev.games,scores:ev.scores};
+  return area==="competition"?{teams:ev.teams,games:ev.games,scores:ev.scores}:ev[area];
 }
 function mergePlan(event,plan){
   if(!event||!plan)return;
-  const seed=plan.competition||planSection(makeSilverstarEvent(),"competition");
-  Object.assign(event,copyJSON(seed),{cars:copyJSON(plan.cars)});
+  const competition=plan.competition||makeSilverstarEvent();
+  Object.assign(event,copyJSON(planSection(competition,"competition")));
+  for(const field of sharedFields)event[field]=copyJSON(plan[field]);
+}
+function planLabel(){
+  return pendingWrites?"Saving…":planIssue?"Offline · please retry":planState?"Shared with the group":"Connecting…";
 }
 function planNotice(){
   if(!sharePlan)return "";
-  const label=pendingWrites?"Saving…":planIssue?"Offline · please retry":planState?"Shared with the group":"Connecting…";
-  return `<div class="match-row plan-status"><span role="status">${label}</span>
+  return `<div class="match-row plan-status"><span id="plan-status" role="status">${planLabel()}</span>
     <button class="linkbtn" data-act="ss-refresh" ${pendingWrites?'disabled':''}>Refresh</button></div>`;
 }
 async function syncPlan(force=false){
-  if(!sharePlan||pendingWrites||(!force&&Date.now()-lastPlanRead<12000))return;
+  if(!sharePlan||pendingWrites||(!force&&Date.now()-lastPlanRead<5000))return;
   lastPlanRead=Date.now();
   const serial=++nextRead;
   try{
     const response=await fetch('/api/plan',{cache:'no-store',signal:AbortSignal.timeout(10000)});
     if(!response.ok)throw Error();
     const remote=await response.json();
+    if(!remote.version||sharedFields.some(field=>remote[field]==null))throw Error();
     if(nextRead!==serial||pendingWrites)return;
     const changed=planIssue||planState?.version!==remote.version;
     planState=remote;planIssue=false;
@@ -842,33 +847,47 @@ async function syncPlan(force=false){
     if(force)announce("Couldn’t load shared changes.");
   }
 }
-function mutateCars(fn,opts){return mutate(fn,{...opts,shared:"cars"});}
-function mutateCompetition(fn){return mutate(fn,{shared:"competition"});}
+function mutateSection(area,fn,opts){return mutate(fn,{...opts,shared:area});}
+function mutateCars(fn,opts){return mutateSection("cars",fn,opts);}
+function mutateCompetition(fn){return mutateSection("competition",fn);}
 function writePlan(ev,fn,opts){
   const area=opts.shared,actor=state.me,credential=adminFile;
-  if(!planState||!actor||area==="competition"&&!credential)return;
+  const protectedArea=area==="rooms"||area==="competition";
+  if(!planState||!actor||protectedArea&&!credential)return;
+  const draft=opts.clear?.map(id=>[id,val(id)]),screen=draftKey();
   const snapshot=JSON.stringify(planSection(ev,area));
   fn(ev);
   if(snapshot===JSON.stringify(planSection(ev,area))){render(opts);return;}
+  // Detach optimistic rows so a second quick action cannot change the queued operation.
+  if(area==="competition")Object.assign(ev,copyJSON(planSection(ev,area)));
+  else ev[area]=copyJSON(ev[area]);
   nextRead++;pendingWrites++;save();render(opts);
   writeQueue=writeQueue.then(async()=>{
     for(let n=0;n<4;n++){
-      const candidate={};mergePlan(candidate,planState);
+      const candidate={id:SILVERSTAR_ID};mergePlan(candidate,planState);
       const before=JSON.stringify(planSection(candidate,area));
-      if(area==="competition"&&snapshot!==before)throw Error("conflict");
+      if(protectedArea&&snapshot!==before)throw Error("conflict");
       fn(candidate);
       const data=planSection(candidate,area);
       if(before===JSON.stringify(data))throw Error("conflict");
       const headers={"Content-Type":"application/json"};
-      if(credential)headers.Authorization="Bearer "+credential;
+      if(credential&&(protectedArea||area==="cars"||area==="items"))headers.Authorization="Bearer "+credential;
+      const body=JSON.stringify({area,actor,version:planState.version,data});
       const response=await fetch("/api/plan",{method:"POST",headers,redirect:"error",
-        body:JSON.stringify({area,actor,version:planState.version,data}),signal:AbortSignal.timeout(12000)});
+        body,keepalive:body.length<15000,signal:AbortSignal.timeout(12000)});
       if(response.status===409){planState=await response.json();continue;}
       if(!response.ok)throw Error(response.status===422?"invalid":"network");
-      planState=await response.json();planIssue=false;return;
+      planState=await response.json();planIssue=false;opts.onShared?.();return;
     }
     throw Error("conflict");
   }).catch(err=>{
+    if(screen===draftKey()&&draft?.every(([id])=>!val(id))){
+      for(const [id,value] of draft){
+        const field=document.getElementById(id);
+        if(field)field.value=value;
+      }
+      rememberDraft();
+    }
     planIssue=err.message!=="conflict"&&err.message!=="invalid";
     announce(err.message==="conflict"?"Plans changed. Check the latest list and try again.":err.message==="invalid"?"Not saved. Check the roster and entries.":"Not saved. Check your connection and retry.");
   }).finally(()=>{
@@ -934,7 +953,10 @@ async function writeChange(id,fn){
 function mutate(fn,opts){
   const ev=currentEvent();
   if(!ev)return;
-  if(sharePlan&&opts?.shared&&tripIsSilverstar(ev))return writePlan(ev,fn,opts);
+  if(sharePlan&&tripIsSilverstar(ev)){
+    if(!opts?.shared)throw Error("Missing trip section");
+    return writePlan(ev,fn,opts);
+  }
   if(feedback)commitPreview(ev,fn);else{fn(ev);if(!configured)saveDemoEvents();}
   save();render(opts);
   if(!CLOUD)return;
@@ -1158,7 +1180,7 @@ function travelPeople(ev){
    Settled expenses still count toward "spent" but are left out of the balances. */
 function settleUp(ev){
   const exps = expensesOf(ev);
-  const paid = {}, owed = {};
+  const paid = Object.create(null), owed = Object.create(null);
   let total = 0, settledTotal = 0;
   exps.forEach(x => {
     if(!x) return;
@@ -1206,13 +1228,14 @@ function go(view, id){
   state.ui.ideaOpen = false; state.ui.threads = [];
   if(view === "event" && id) { try{ history.replaceState(null,"","#e=" + id); }catch(e){} }
   else { try{ history.replaceState(null,"", (location.pathname.replace(/\/$/,"")==="/silverstar"?"/":location.pathname) + location.search); }catch(e){} }
-  save(); render(); window.scrollTo(0,0);
+  save(); render(); if(sharePlan)syncPlan(); window.scrollTo(0,0);
 }
 function setTab(t){
   state.tab = TAB_KEYS.includes(t) ? t : "bringing";
+  state.ui.hostForm=false;
   state.ui.error = null;
   save(); render();
-  if(sharePlan&&["games","cars","overview"].includes(state.tab))syncPlan();
+  if(sharePlan)syncPlan();
   const btn = document.getElementById("tab-" + state.tab);
   if(btn) btn.focus({preventScroll:true});
   window.scrollTo(0,0);
@@ -1220,18 +1243,21 @@ function setTab(t){
 
 function submitName(raw){
   const n = String(raw||"").trim().replace(/\s+/g," ");
-  if(!n){ state.ui.error = "Please enter your first name."; render(); return; }
+  if(!n||sharePlan&&(n in Object.prototype||n.length>60)){ state.ui.error = "Please enter your first name."; render(); return; }
   const ev = currentEvent();
-  const clash = ev ? namesInEvent(ev).find(x => x.toLowerCase() === n.toLowerCase() && x !== state.me) : null;
+  const known = ev ? namesInEvent(ev) : [];
+  if(sharePlan&&ev)known.push(...ev.items.map(i=>i.by),...(ev.gearRequests||[]).map(r=>r.by));
+  const clash = ev ? known.filter(Boolean).find(x => x.toLowerCase() === n.toLowerCase() && x !== state.me) : null;
   if(clash){ state.ui.nameClash = clash; state.ui.error = null; render(); return; }
-  state.me = n; state.ui.error = null; state.ui.nameClash = null;
-  save(); render();
+  state.me = sharePlan?competitionRoster(ev).find(x=>sameName(x,n))||n:n; state.ui.error = null; state.ui.nameClash = null;
+  save(); render(); if(sharePlan)syncPlan();
 }
 function confirmClashName(){
   if(!state.ui.nameClash) return;
   state.me = state.ui.nameClash;      // reuse the exact existing spelling
   state.ui.nameClash = null; state.ui.error = null;
   save(); render();
+  if(sharePlan)syncPlan();
   announce("Continuing as " + state.me);
 }
 function cancelClashName(){ state.ui.nameClash = null; state.ui.error = null; render(); }
@@ -1241,6 +1267,7 @@ function changeName(){ if(organizer && sb)sb.auth.signOut(); lockOrganizer(); cl
    Events
    ============================================================ */
 async function createEvent(){
+  if(sharePlan)return;
   if(configured && !CLOUD){announce("Reconnect to create an event.");return;}
   const name = val("ev-name");
   const startDate = val("ev-start");
@@ -1273,7 +1300,7 @@ function rsvpIn(){
   const ev = currentEvent(); if(!ev || !state.me) return;
   if(myRsvp(ev)) return;
   const me = state.me;
-  mutate(e => { if(!attendeesOf(e).some(a => a && sameName(a.name,me))) attendeesOf(e).push({name:me, guests:0}); });
+  mutateSection("attendees",e => { if(!attendeesOf(e).some(a => a && sameName(a.name,me))) attendeesOf(e).push({name:me, guests:0}); });
   announce("You're on the list");
 }
 function rsvpOut(){
@@ -1281,14 +1308,14 @@ function rsvpOut(){
   const me = state.me;
   const prev = myRsvp(ev);
   const guests = !tripIsSilverstar(ev) && prev ? (prev.guests||0) : 0;
-  mutate(e => { e.attendees = attendeesOf(e).filter(a => a && !sameName(a.name,me)); });
+  mutateSection("attendees",e => { e.attendees = attendeesOf(e).filter(a => a && !sameName(a.name,me)); });
   toast("You're off the list", {label:"Undo", onAction:() =>
-    mutate(e => { if(!attendeesOf(e).some(a => a && sameName(a.name,me))) attendeesOf(e).push({name:me, guests}); })});
+    mutateSection("attendees",e => { if(!attendeesOf(e).some(a => a && sameName(a.name,me))) attendeesOf(e).push({name:me, guests}); })});
 }
 function setGuests(d){
   const ev = currentEvent(); if(!ev || tripIsSilverstar(ev) || !myRsvp(ev)) return;
   const me = state.me;
-  mutate(e => {
+  mutateSection("attendees",e => {
     const a = attendeesOf(e).find(x => x && x.name === me);
     if(a) a.guests = Math.max(0, (Number(a.guests)||0) + d);
   });
@@ -1320,19 +1347,19 @@ function addItem(kind){
     : { id:uid(), title, note, broughtBy: kind === "bring" ? state.me : null };
   state.ui.error = null;
   if(tripIsSilverstar(ev))item.by=state.me;
-  mutate(e => { itemsOf(e).push(item); }, {clear:["it-title","it-note"]});
+  mutateSection("items",e => { itemsOf(e).push(item); }, {clear:["it-title","it-note"]});
   focusEl("it-title");
   announce(personal ? "Added to your packing list"
         : kind === "bring" ? "Added — thanks for bringing it" : "Added to the needed list");
 }
 function claim(itemId){
   const me = state.me;
-  mutate(e => { const it = itemsOf(e).find(i => i && i.id === itemId); if(it && !it.broughtBy) it.broughtBy = me; });
+  mutateSection("items",e => { const it = itemsOf(e).find(i => i && i.id === itemId); if(it && !it.broughtBy) it.broughtBy = me; });
   announce("You've got it");
 }
 function cancelClaim(itemId){
   const me=state.me;
-  mutate(e => { const it = itemsOf(e).find(i => i && i.id === itemId); if(it && it.broughtBy===me) it.broughtBy = null; });
+  mutateSection("items",e => { const it = itemsOf(e).find(i => i && i.id === itemId); if(it && it.broughtBy===me) it.broughtBy = null; });
   announce("Put back on the needed list");
 }
 function removeItem(itemId){
@@ -1344,9 +1371,9 @@ function removeItem(itemId){
   if(tripIsSilverstar(ev) && !it.personal && !tripHost() && it.by!==state.me)return;
   if(it.personal && it.owner !== state.me){ announce("Only " + it.owner + " can change their packing list"); return; }
   const copy = JSON.parse(JSON.stringify(it));
-  mutate(e => { e.items = itemsOf(e).filter(i => i && i.id !== itemId); });
+  mutateSection("items",e => { e.items = itemsOf(e).filter(i => i && i.id !== itemId); });
   toast('Removed "' + it.title + '"', {label:"Undo", onAction:() =>
-    mutate(e => {
+    mutateSection("items",e => {
       const list = itemsOf(e);
       if(list.some(i => i && i.id === copy.id)) return;
       list.splice(Math.min(idx, list.length), 0, copy);
@@ -1378,9 +1405,10 @@ function saveTravel(){
     state.ui.error = "Heading home before you arrive? Check those dates."; render(); focusEl("tv-depart-date"); return;
   }
   const me = state.me;
+  const prior = JSON.stringify(travelOf(ev)[me]);
   state.ui.error = null;
   state.ui.travelEditing = false;
-  mutate(e => { travelOf(e)[me] = plan; });     // only touches this person's travel entry
+  mutateSection("travel",e => { if(JSON.stringify(travelOf(e)[me])===prior)travelOf(e)[me] = plan; });     // only touches this person's travel entry
   announce("Travel plan saved");
 }
 function removeTravel(){
@@ -1390,8 +1418,8 @@ function removeTravel(){
   if(!existing) return;
   const copy = JSON.parse(JSON.stringify(existing));
   state.ui.travelEditing = false;
-  mutate(e => { delete travelOf(e)[me]; });
-  toast("Travel plan removed", {label:"Undo", onAction:() => mutate(e => { travelOf(e)[me] = copy; })});
+  mutateSection("travel",e => { if(JSON.stringify(travelOf(e)[me])===JSON.stringify(copy))delete travelOf(e)[me]; });
+  toast("Travel plan removed", {label:"Undo", onAction:() => mutateSection("travel",e => { if(!travelOf(e)[me])travelOf(e)[me] = copy; })});
 }
 
 /* ============================================================
@@ -1419,7 +1447,7 @@ function addExpense(){
   const exp = { id:uid(), title, amount:Math.round(amount*100)/100, paidBy, splitBetween, settled };
   state.ui.error = null;
   state.ui.expOpen = false;
-  mutate(e => { expensesOf(e).push(exp); });
+  mutateSection("expenses",e => { expensesOf(e).push(exp); });
   announce(settled ? "Logged as already settled" : "Expense added");
 }
 function removeExpense(expId){
@@ -1430,16 +1458,19 @@ function removeExpense(expId){
   const x = list[idx];
   if(x.paidBy !== state.me){ announce("Only " + x.paidBy + ", who paid, can remove this"); return; }
   const copy = JSON.parse(JSON.stringify(x));
-  mutate(e => { e.expenses = expensesOf(e).filter(y => y && y.id !== expId); });
+  mutateSection("expenses",e => { e.expenses = expensesOf(e).filter(y => y && y.id !== expId); });
   toast('Removed "' + x.title + '"', {label:"Undo", onAction:() =>
-    mutate(e => {
+    mutateSection("expenses",e => {
       const l = expensesOf(e);
       if(l.some(y => y && y.id === copy.id)) return;
       l.splice(Math.min(idx, l.length), 0, copy);
     })});
 }
 function toggleSettled(expId){
-  mutate(e => { const x = expensesOf(e).find(y => y && y.id === expId); if(x) x.settled = !x.settled; });
+  const row=expensesOf(currentEvent()).find(x=>x.id===expId);
+  if(!row||row.paidBy!==state.me)return;
+  const settled=!row.settled;
+  mutateSection("expenses",e => { const x = expensesOf(e).find(y => y && y.id === expId); if(x) x.settled = settled; });
 }
 
 /* ============================================================
@@ -1513,7 +1544,7 @@ function addIdea(){
   }
   const idea = { id:uid(), title, note, link, by:state.me, interested:[state.me] };
   state.ui.error = null;
-  mutate(e => { ideasOf(e).push(idea); }, {clear:["td-title","td-note","td-link"]});
+  mutateSection("ideas",e => { ideasOf(e).push(idea); }, {clear:["td-title","td-note","td-link"]});
   focusEl("td-title");
   announce("Added to things to do");
 }
@@ -1526,7 +1557,7 @@ function toggleInterest(ideaId){
   /* Decide in or out once, here — mutate replays this onto the freshest copy
      and a toggle that re-read the array each time could flip back. */
   const wasIn = (idea.interested || []).includes(me);
-  mutate(e => {
+  mutateSection("ideas",e => {
     const t = ideasOf(e).find(i => i && i.id === ideaId);
     if(!t) return;
     if(!Array.isArray(t.interested)) t.interested = [];
@@ -1548,9 +1579,9 @@ function removeIdea(ideaId){
     return;
   }
   const copy = JSON.parse(JSON.stringify(idea));
-  mutate(e => { e.ideas = ideasOf(e).filter(i => i && i.id !== ideaId); });
+  mutateSection("ideas",e => { e.ideas = ideasOf(e).filter(i => i && i.id !== ideaId); });
   toast('Removed "' + idea.title + '"', {label:"Undo", onAction:() =>
-    mutate(e => {
+    mutateSection("ideas",e => {
       const list = ideasOf(e);
       if(list.some(i => i && i.id === copy.id)) return;
       list.splice(Math.min(idx, list.length), 0, copy);
@@ -1575,13 +1606,16 @@ function toggleThread(key){
   }
 }
 
+function commentArea(kind){
+  return kind==="gear"?"gearRequests":kind==="idea"?"ideas":kind==="exp"?"expenses":"items";
+}
 function addComment(kind, id){
   const ev = currentEvent(); if(!ev || !state.me) return;
   const inputId = commentInputId(kind, id);
   const body = val(inputId);
   if(!body){ focusEl(inputId); return; }
   const c = { id:uid(), by:state.me, body, at:new Date().toISOString() };
-  mutate(e => {
+  mutateSection(commentArea(kind),e => {
     const target = findCommentable(e, kind, id);
     if(target) commentsOf(target).push(c);
   }, {clear:[inputId]});
@@ -1597,12 +1631,12 @@ function removeComment(kind, id, cid){
   const c = list[idx];
   if(c.by !== state.me){ announce("Only " + c.by + " can delete that comment"); return; }
   const copy = JSON.parse(JSON.stringify(c));
-  mutate(e => {
+  mutateSection(commentArea(kind),e => {
     const t = findCommentable(e, kind, id);
     if(t) t.comments = commentsOf(t).filter(x => x && x.id !== cid);
   });
   toast("Comment deleted", {label:"Undo", onAction:() =>
-    mutate(e => {
+    mutateSection(commentArea(kind),e => {
       const t = findCommentable(e, kind, id); if(!t) return;
       const l = commentsOf(t);
       if(l.some(x => x && x.id === copy.id)) return;
@@ -1650,11 +1684,11 @@ function restoreForm(snap, clear){
 }
 
 // Keep tab-local drafts separate by trip, person, screen and role. Never store sign-in fields.
-const draftFields=["addOpen","addMode","expOpen","ideaOpen","travelEditing","threads","ssCarEdit","ssRoomEdit","ssTeamEdit","ssShowPoints","ssShowGame","ssScoring"];
+const draftFields=["addOpen","addMode","expOpen","ideaOpen","travelEditing","threads","ssCarEdit","ssRoomEdit","ssRoomBase","ssTeamEdit","ssShowPoints","ssShowGame","ssScoring"];
 const draftPrefix=LKEY+":draft:";
 let renderedKey=null, pendingRender=false;
 function draftKey(){
-  if(!state.me || state.view!=="event" || !tripIsSilverstar(currentEvent()))return null;
+  if(!state.me || state.view!=="event" || !tripIsSilverstar(currentEvent()) || (sharePlan&&!planState))return null;
   return draftPrefix+JSON.stringify([state.currentId,state.me,state.tab,tripHost()]);
 }
 function clearTripDrafts(){
@@ -1678,6 +1712,12 @@ for(const event of ["input","change"])document.addEventListener(event,e=>{
   if(e.target.closest("#app") && !e.target.closest(".organizer"))rememberDraft();
 });
 function backgroundRender(){
+  // Keep the save indicator current even when editing defers the rest of the screen.
+  const status=sharePlan&&document.getElementById("plan-status");
+  if(status){
+    status.textContent=planLabel();
+    status.nextElementSibling.disabled=pendingWrites>0;
+  }
   if(document.activeElement?.matches?.("#app input,#app textarea,#app select") || state.ui.hostForm){
     pendingRender=true;return;
   }
@@ -1721,6 +1761,7 @@ function errHtml(){
 }
 
 function statusHtml(){
+  if(sharePlan)return planNotice();
   const map = {
     saving: {cls:"", label:"Saving…",title:"Saving your update to the shared trip"},
     live:   {cls:"live",  label:"Live",           title:"Connected — everyone with the link sees the same list"},
@@ -1763,6 +1804,7 @@ function viewName(){
     : `<form data-form="set-name"><h2>${silver?'Join the weekend':eventName?'Join this event':'Open your events'}</h2>
       <div class="field"><label class="fld" for="name-in">First name</label>
       <input type="text" id="name-in" autocomplete="given-name" autocapitalize="words" enterkeyhint="go" required maxlength="60" placeholder="e.g. Pat"></div>
+      ${sharePlan?'<p class="hint">Anyone with the link can see what you share.</p>':""}
       ${errHtml()}<button type="submit" class="btn primary block enter">${silver?'Open trip':eventName?'Open event':'Continue'} <span aria-hidden="true">→</span></button></form>`;
   const general=`<section class="cover general-cover"><div class="cover-copy"><p class="overline">Group planner</p><h1>${esc(eventName||"Who’s Bringing What")}</h1><p class="cover-place">Rides, shared lists and plans, together in one place.</p></div></section>`;
   return `<main class="entry-wrap"><div class="mast"><span class="wordmark">${mountainMark()} Trip book</span>${feedback?'<small class="preview-label">Preview</small>':''}</div>${silver?tripCover(true):general}<section class="entry-form">${entry}</section></main>`;
@@ -1828,7 +1870,7 @@ function viewHome(){
         ? '<div class="event-list">' + cards + "</div>"
         : '<p class="empty" style="margin-top:16px">No events yet — create your first one below.</p>') +
       '<div style="height:16px"></div>' +
-      form +
+      (sharePlan?"":form) +
     "</main>";
 }
 
@@ -1978,11 +2020,11 @@ function viewBringing(ev){
         '<form data-form="add-item" novalidate>' +
           '<div class="field" style="margin-top:14px">' +
             '<label class="fld" for="it-title">Item</label>' +
-            '<input type="text" id="it-title" placeholder="' + (packing ? "e.g. Ski goggles" : "e.g. Breakfast oats") + '">' +
+            '<input type="text" maxlength="240" id="it-title" placeholder="' + (packing ? "e.g. Ski goggles" : "e.g. Breakfast oats") + '">' +
           "</div>" +
           '<div class="field">' +
             '<label class="fld" for="it-note">Note <span class="hint">(optional)</span></label>' +
-            '<input type="text" id="it-note" placeholder="' + (packing ? "e.g. borrowed from Ali" : "e.g. enough for ten") + '">' +
+            '<input type="text" maxlength="1200" id="it-note" placeholder="' + (packing ? "e.g. borrowed from Ali" : "e.g. enough for ten") + '">' +
           "</div>" +
           errHtml() +
           '<div class="actions-row">' +
@@ -2084,11 +2126,11 @@ function travelEditor(ev, plan){
         '<div><label class="fld" for="tv-arrive-method">Transport</label>' +
           '<select id="tv-arrive-method">' + methodOptions(a.method) + "</select></div>" +
         '<div><label class="fld" for="tv-arrive-from">Coming from</label>' +
-          '<input type="text" id="tv-arrive-from" placeholder="e.g. Vancouver" value="' + esc(a.place) + '"></div>' +
+          '<input type="text" maxlength="240" id="tv-arrive-from" placeholder="e.g. Vancouver" value="' + esc(a.place) + '"></div>' +
       "</div>" +
       '<div class="field">' +
         '<label class="fld" for="tv-arrive-details">Details <span class="hint">(optional)</span></label>' +
-        '<textarea id="tv-arrive-details" placeholder="Meeting point, ferry or flight">' + esc(a.details) + "</textarea>" +
+        '<textarea maxlength="1200" id="tv-arrive-details" placeholder="Meeting point, ferry or flight">' + esc(a.details) + "</textarea>" +
       "</div>" +
     "</fieldset>" +
 
@@ -2103,11 +2145,11 @@ function travelEditor(ev, plan){
         '<div><label class="fld" for="tv-depart-method">Transport</label>' +
           '<select id="tv-depart-method">' + methodOptions(d.method) + "</select></div>" +
         '<div><label class="fld" for="tv-depart-to">Going to</label>' +
-          '<input type="text" id="tv-depart-to" placeholder="e.g. home to Seattle" value="' + esc(d.place) + '"></div>' +
+          '<input type="text" maxlength="240" id="tv-depart-to" placeholder="e.g. home to Seattle" value="' + esc(d.place) + '"></div>' +
       "</div>" +
       '<div class="field">' +
         '<label class="fld" for="tv-depart-details">Details <span class="hint">(optional)</span></label>' +
-        '<textarea id="tv-depart-details" placeholder="Drop-off, ferry or flight">' + esc(d.details) + "</textarea>" +
+        '<textarea maxlength="1200" id="tv-depart-details" placeholder="Drop-off, ferry or flight">' + esc(d.details) + "</textarea>" +
       "</div>" +
     "</fieldset>" +
 
@@ -2119,7 +2161,7 @@ function travelEditor(ev, plan){
       '<p class="hint" id="tv-ride-hint" style="margin-top:8px">Select both if needed. Use the note for details.</p>' +
       '<div class="field">' +
         '<label class="fld" for="tv-ride-note">Ride note <span class="hint">(optional)</span></label>' +
-        '<input type="text" id="tv-ride-note" placeholder="e.g. 2 seats on Friday" value="' + esc(p.ride.note) + '">' +
+        '<input type="text" maxlength="1200" id="tv-ride-note" placeholder="e.g. 2 seats on Friday" value="' + esc(p.ride.note) + '">' +
       "</div>" +
     "</fieldset>" +
 
@@ -2162,7 +2204,7 @@ function viewTravel(ev){
 /* ---------- comment thread, shared by items, ideas and expenses ---------- */
 function threadHtml(kind, obj){
   const key = threadKey(kind, obj.id);
-  const list = commentsOf(obj);
+  const list = Array.isArray(obj.comments)?obj.comments:[];
   const n = list.length;
   const open = kind==="gear" || state.ui.threads.includes(key);
   const panelId = "th-" + kind + "-" + obj.id;
@@ -2189,7 +2231,7 @@ function threadHtml(kind, obj){
 
   const inputId = commentInputId(kind, obj.id);
   const form = '<form class="cmt-form" data-form="comment" data-kind="' + kind + '" data-id="' + esc(obj.id) + '" novalidate>' +
-      '<input type="text" id="' + inputId + '" placeholder="Add a comment" ' +
+      '<input type="text" maxlength="1600" id="' + inputId + '" placeholder="Add a comment" ' +
         'aria-label="Add a comment on ' + esc(obj.title || "this") + '">' +
       '<button type="submit" class="btn">Send</button>' +
     "</form>";
@@ -2252,12 +2294,12 @@ function viewTodo(ev){
         '<p class="card-title">Add an idea</p>' +
         '<div class="field" style="margin-top:14px">' +
           '<label class="fld" for="td-title">Idea</label>' +
-          '<input type="text" id="td-title" placeholder="e.g. Village walk">' +
+          '<input type="text" maxlength="240" id="td-title" placeholder="e.g. Village walk">' +
         "</div>" +
         '<div class="field"><label class="fld" for="td-note">Note (optional)</label>' +
-          '<input type="text" id="td-note" placeholder="e.g. Bring boots"></div>' +
+          '<input type="text" maxlength="1200" id="td-note" placeholder="e.g. Bring boots"></div>' +
         '<div class="field"><label class="fld" for="td-link">Link (optional)</label>' +
-          '<input type="text" id="td-link" inputmode="url" placeholder="Website or map"></div>' +
+          '<input type="text" maxlength="1500" id="td-link" inputmode="url" placeholder="Website or map"></div>' +
         errHtml() +
         '<div class="actions-row">' +
           '<button type="submit" class="btn primary">Add idea</button>' +
@@ -2350,7 +2392,7 @@ function viewCosts(ev){
         '<p class="card-title">Add expense</p>' +
         '<div class="field" style="margin-top:14px">' +
           '<label class="fld" for="ex-title">Description</label>' +
-          '<input type="text" id="ex-title" placeholder="e.g. Drinks run">' +
+          '<input type="text" maxlength="240" id="ex-title" placeholder="e.g. Drinks run">' +
         "</div>" +
         '<div class="row" style="margin-top:14px">' +
           '<div><label class="fld" for="ex-amount">Amount</label>' +
@@ -2423,7 +2465,7 @@ function organizerPanel(){
   if(organizer)return '<section class="trip-section trip-card"><h3>Organizer access</h3><button class="btn quiet" data-act="host-out">Sign out of organizer tools</button></section>';
   if(!state.ui.hostForm)return '<button class="share-ghost" data-act="host-open">Organizer sign-in</button>';
   if(feedback)return `<section class="trip-card trip-form organizer"><h3>Organizer tools</h3>
-    <p class="trip-muted">Select your private file to authorize team and score changes on this site.</p>
+    <p class="trip-muted">Select your private file to manage bedrooms, cars, teams and scores.</p>
     <label class="fld" for="organizer-file">Organizer file</label><input id="organizer-file" type="file" style="max-width:100%">
     <button type="button" class="btn quiet" data-act="host-close">Cancel</button></section>`;
   return `<form class="trip-card trip-form organizer" data-form="host-login"><h3>Organizer sign-in</h3><p class="trip-muted">Use the account authorized to manage rides, bedrooms and house points.</p>
@@ -2497,8 +2539,8 @@ function viewTripEvent(ev){
     '<button type="button" role="tab" id="tab-'+k+'" aria-selected="'+(currentNav===k)+'" tabindex="'+(currentNav===k?'0':'-1')+
     '" data-act="set-tab" data-tab="'+k+'">'+tripSvg(k)+
     ({overview:"Home",cars:"Cars",bringing:"Bringing",games:"Games",more:"More"}[k])+'</button>').join("");
-  const sharedTab=sharePlan&&["games","cars"].includes(active);
-  const panel=sharedTab&&!planState?'<section class="trip-section">'+tripPanelHeading(active==="cars"?"Cars":"Competition")+planNotice()+'</section>'
+  const loading=sharePlan&&!planState;
+  const panel=loading?""
     :active==="overview"?viewTripOverview(ev)
     :active==="cars"?viewTripCars(ev)
     :active==="rooms"?viewTripRooms(ev)
@@ -2512,7 +2554,7 @@ function viewTripEvent(ev){
   const heading=sectionNames[active]?'<h1 class="subpage-title">'+sectionNames[active]+'</h1>':"";
   return tripTop(ev)+
     '<main class="wrap" id="trip-main"><div role="tabpanel" id="panel-'+active+'" aria-label="'+
-    esc(active.charAt(0).toUpperCase()+active.slice(1))+'">'+heading+panel+'</div><div class="trip-context">'+(sharedTab?'':sharePlan&&active==='overview'?'<span>Cars and Games are shared. Other edits stay on this device.</span>':statusHtml())+'</div></main>' +
+    esc(active.charAt(0).toUpperCase()+active.slice(1))+'">'+(sharePlan?planNotice():"")+heading+panel+'</div>'+(sharePlan?"":'<div class="trip-context">'+statusHtml()+'</div>')+'</main>' +
     '<nav class="trip-dock guest-dock" role="tablist" aria-label="Trip navigation">'+dock+'</nav>';
 }
 function makeSilverstarEvent(){
@@ -2660,7 +2702,7 @@ function tripVehicleForm(car){
     '<button class="btn quiet" type="button" data-act="ss-cancel-form">Cancel</button></div></form>';
 }
 function passengerNames(ev){
-  const names=[...(sharePlan?feedback.rooms:tripRooms(ev)).flatMap(tripRoomPeople),...(sharePlan?[]:attendeesOf(ev).map(a=>a?.name)),
+  const names=[...(sharePlan?[...feedback.rooms,...tripRooms(ev)]:tripRooms(ev)).flatMap(tripRoomPeople),...(sharePlan?[]:attendeesOf(ev).map(a=>a?.name)),
     ...tripCars(ev).flatMap(c=>tripRiders(c))];
   return names.filter((n,i)=>n && !names.slice(0,i).some(x=>sameName(x,n)) &&
     !tripCars(ev).some(c=>sameName(c.driver,n))).sort((a,b)=>a.localeCompare(b));
@@ -2702,7 +2744,7 @@ function viewTripCars(ev){
   }).join("");
   return '<section class="trip-section">'+tripPanelHeading("Cars",cars.length+" listed")+
     '<p class="trip-muted ride-intro">Anyone can update passengers. To move someone, add them to the new car. Check with them first if they already have plans.</p>'+
-    (sharePlan?planNotice():feedback?'<p class="trip-note ride-intro">Preview · Edits stay on this device. Message Pat to confirm your plans.</p>':'')+
+    (!sharePlan&&feedback?'<p class="trip-note ride-intro">Preview · Edits stay on this device. Message Pat to confirm your plans.</p>':'')+
     '<div class="trip-list">'+(cards||'<p class="empty">No cars yet.</p>')+'</div>'+
     (tripHost()||(!hasRide(ev,state.me)&&(!sharePlan||competitionRoster(ev).some(n=>sameName(n,state.me))))?'<div class="trip-section">' +(state.ui.ssCarEdit==="new"?tripVehicleForm(null):
       '<button class="btn primary block" data-act="ss-new-car">Add car</button>')+'</div>':'')+'</section>';
@@ -2710,7 +2752,7 @@ function viewTripCars(ev){
 function tripSaveCar(id){
   const ev=currentEvent();if(!ev)return;
   const inputDriver=tripHost()?val("ss-driver-"+id):(tripCars(ev).find(c=>c.id===id)?.driver||state.me);
-  const driver=sharePlan?feedback.rooms.flatMap(tripRoomPeople).find(n=>sameName(n,inputDriver)):inputDriver;
+  const driver=sharePlan?competitionRoster(ev).find(n=>sameName(n,inputDriver)):inputDriver;
   if(!driver){announce("Use a first name from the trip list.");return;}
   const label=val("ss-label-"+id)||"Vehicle",notes=val("ss-car-note-"+id),raw=val("ss-seats-"+id);
   const seats=raw===""?null:Number(raw),returnPlan=val("ss-return-"+id),drive=val("ss-drive-"+id),tires=val("ss-tires-"+id);
@@ -2784,14 +2826,14 @@ function tripRoomForm(r){
   const id=r?r.id:"new",a=r||{name:"",side:"",capacity:"",people:[],notes:""};
   return '<form data-form="ss-room" data-id="'+esc(id)+'" class="trip-card trip-form"><div class="trip-value">'+(r?"Edit bedroom":"Add bedroom")+'</div>'+
     '<div class="field"><label class="fld" for="ss-room-name-'+esc(id)+'">Bedroom name</label>'+
-      '<input required id="ss-room-name-'+esc(id)+'" placeholder="e.g. Bedroom 1 · King" value="'+esc(a.name||a.title||"")+'"></div>'+
+      '<input required maxlength="240" id="ss-room-name-'+esc(id)+'" placeholder="e.g. Bedroom 1 · King" value="'+esc(a.name||a.title||"")+'"></div>'+
     '<div class="row" style="margin-top:12px"><div><label class="fld" for="ss-room-side-'+esc(id)+'">Side</label>'+
       '<select id="ss-room-side-'+esc(id)+'">'+[...new Set(["","Quiet House","Loud House","Side A","Side B",a.side].filter(x=>x!==undefined))].map(x=>'<option value="'+esc(x)+'"'+((a.side||"")===x?" selected":"")+'>'+esc(x||"TBD")+'</option>').join("")+'</select></div>'+
     '<div><label class="fld" for="ss-room-cap-'+esc(id)+'">Sleeps</label><input type="number" min="1" max="25" placeholder="TBD" id="ss-room-cap-'+esc(id)+'" value="'+esc(a.capacity||"")+'"></div></div>'+
     '<div class="field"><label class="fld" for="ss-room-people-'+esc(id)+'">Guests (comma-separated)</label>'+
       '<input id="ss-room-people-'+esc(id)+'" placeholder="e.g. Pat, Guest" value="'+esc(tripRoomPeople(a).join(", "))+'"></div>'+
     '<div class="field"><label class="fld" for="ss-room-note-'+esc(id)+'">Notes</label>'+
-      '<textarea id="ss-room-note-'+esc(id)+'">'+esc(a.notes||"")+'</textarea></div>'+
+      '<textarea maxlength="1200" id="ss-room-note-'+esc(id)+'">'+esc(a.notes||"")+'</textarea></div>'+
     '<div class="actions-row"><button class="btn primary" type="submit">Save bedroom</button>'+
       '<button class="btn quiet" type="button" data-act="ss-cancel-form">Cancel</button></div></form>';
 }
@@ -2827,6 +2869,9 @@ function viewTripRooms(ev){
 }
 function tripSaveRoom(id){
   const ev=currentEvent();if(!ev||!tripHost())return;
+  if(sharePlan&&id!=="new"&&state.ui.ssRoomBase&&state.ui.ssRoomBase!==JSON.stringify(tripRooms(ev).find(r=>r.id===id))){
+    announce("This room changed. Cancel and reopen it to see the latest assignments.");return;
+  }
   const name=val("ss-room-name-"+id),side=val("ss-room-side-"+id),raw=val("ss-room-cap-"+id),
     capacity=raw===""?null:Number(raw),notes=val("ss-room-note-"+id),
     people=val("ss-room-people-"+id).split(",").map(x=>x.trim()).filter(Boolean);
@@ -2834,18 +2879,19 @@ function tripSaveRoom(id){
      tripRooms(ev).some(r=>r.id!==id && tripRoomPeople(r).some(n=>people.some(x=>sameName(n,x))))){
     announce("Each person can have only one bed. Remove the previous assignment first.");return;
   }
+  if(sharePlan&&(people.length>25||people.some(n=>n.length>60||n in Object.prototype))){announce("Check the guest names and room size.");return;}
   if(!name||capacity!==null&&(!Number.isInteger(capacity)||capacity<1||capacity>25||people.length>capacity)){announce("Check the room name and make sure everyone fits within its capacity.");return;}
   if(id==="new"){
     const room={id:uid(),name,side,capacity,people,notes};state.ui.ssRoomEdit=null;
-    mutate(e=>{const rooms=editableRooms(e);if(!rooms.some(r=>r.id===room.id))rooms.push(room);});
+    mutateSection("rooms",e=>{const rooms=editableRooms(e);if(!rooms.some(r=>r.id===room.id))rooms.push(room);});
   }else{
     state.ui.ssRoomEdit=null;
-    mutate(e=>{const r=editableRooms(e).find(r=>r.id===id);if(r)Object.assign(r,{name,side,capacity,people,notes});});
+    mutateSection("rooms",e=>{const r=editableRooms(e).find(r=>r.id===id);if(r)Object.assign(r,{name,side,capacity,people,notes});});
   }
   announce("Bedroom saved");
 }
 function competitionRoster(ev){
-  return [...(sharePlan?feedback.rooms:tripRooms(ev)).flatMap(tripRoomPeople),...(sharePlan?[]:attendeesOf(ev).map(a=>a?.name))]
+  return [...(sharePlan?[...feedback.rooms,...tripRooms(ev)]:tripRooms(ev)).flatMap(tripRoomPeople),...(sharePlan?[]:attendeesOf(ev).map(a=>a?.name))]
     .filter((n,i,list)=>n&&!list.slice(0,i).some(other=>sameName(n,other))).sort((a,b)=>a.localeCompare(b));
 }
 function teamPeople(team){
@@ -2998,7 +3044,7 @@ function viewTripGames(ev){
   const adjustments=scores.filter(x=>!x.gameId);
   const played=games.filter(g=>scores.some(s=>s.gameId===g.id)).length;
   return `<section class="trip-section">
-    ${tripPanelHeading('Competition',played+' of '+games.length+' scored')}${planNotice()}
+    ${tripPanelHeading('Competition',played+' of '+games.length+' scored')}
     <div class="trip-section">${tripPanelHeading('Standings',teams.length+(teams.length===1?' team':' teams'))}
       ${ranked.map(t=>teamPanel(ev,t)).join('')||`<article class="trip-card"><h3>Teams to be decided</h3>
       <p class="trip-muted">Thursday idea · Play a warm-up game. The last four finishers become captains and take turns picking teams. No points for this round.</p></article>`}
@@ -3022,12 +3068,92 @@ function viewTripGames(ev){
       ${admin?`<div class="trip-section">${state.ui.ssShowGame?gameForm:'<button class="btn block" data-act="ss-open-game">Add game</button>'}</div>`:''}
     </section></section>`;
 }
+// Old previews kept entire trips in the browser. Offer explicit, non-destructive imports
+// without ever copying that event, its old replies or another guest's changes into a save.
+function previousEntries(ev){
+  if(!sharePlan||!planState||!state.me)return [];
+  const me=state.me,choices=[];
+  try{
+    const old=JSON.parse(localStorage.getItem(EKEY))?.find(e=>e?.id===SILVERSTAR_ID);
+    if(!old)return [];
+    function offer(area,id,label,data,ready=true){
+      const key=JSON.stringify([area,id,me]),marker=EKEY+":published:"+key;
+      if(!localStorage.getItem(marker))choices.push({area,id,key,marker,label,data,ready});
+    }
+    for(const area of ["items","gearRequests","ideas","tasks","expenses"]){
+      for(const row of old[area]||[]){
+        if(!row?.id||!row.title||ev[area].some(r=>r.id===row.id))continue;
+        const author=area==="expenses"?row.paidBy:row.owner||row.by||row.broughtBy;
+        if(area!=="tasks"&&!sameName(author,me))continue;
+        const {id,title}=row,note=row.note||"";
+        let data,description;
+        if(area==="items"){
+          const bringing=sameName(row.broughtBy,me);
+          data={id,title,note,by:me,broughtBy:bringing?me:null};
+          if(row.personal)Object.assign(data,{personal:true,owner:me,broughtBy:null});
+          description=row.personal?"Packing":bringing?"I’ll bring":"Needed";
+        }else if(area==="gearRequests"){
+          data={id,title,by:me,sorted:!!row.sorted};
+          description=row.sorted?"Gear sorted":"Borrow gear";
+        }else if(area==="ideas"){
+          data={id,title,note,link:row.link||"",by:me,interested:[me]};
+          description="Activity";
+        }else if(area==="tasks"){
+          data={id,title,done:!!row.done};
+          description=row.done?"Completed task":"Task";
+        }else{
+          data={id,title,paidBy:me,amount:row.amount,splitBetween:row.splitBetween,settled:!!row.settled};
+          description=[money(row.amount),row.settled?"Settled":"Unsettled",row.splitBetween.join(", ")].join(" · ");
+        }
+        offer(area,id,[description,title,note,data.link].filter(Boolean).join(" · "),data);
+      }
+    }
+    if(!myRsvp(ev)&&myRsvp(old))offer("attendees","rsvp","I’m coming",{name:me,guests:0});
+    const travel=old.travel?.[me];
+    if(travel&&!ev.travel[me]){
+      const leg=l=>[l.date,l.time,l.method,l.place,l.details].filter(Boolean).join(" ");
+      const ride=travel.ride;
+      offer("travel","trip",["Travel",leg(travel.arrive),leg(travel.depart),ride.offer?"Offering a ride":"",
+        ride.need?"Need a ride":"",ride.note].filter(Boolean).join(" · "),travel);
+    }
+    if(tripHost()&&Array.isArray(old.rooms)&&old.rooms.length){
+      const seed=JSON.stringify(feedback.rooms),prior=JSON.stringify(old.rooms),current=JSON.stringify(ev.rooms);
+      if(prior!==seed&&prior!==current){
+        const label=old.rooms.map(r=>[r.side,r.name,r.capacity?"Sleeps "+r.capacity:"",tripRoomPeople(r).join(", ")||"Empty",r.notes].filter(Boolean).join(" · ")).join("\n");
+        offer("rooms","bedrooms","Bedroom assignments\n"+label,old.rooms,current===seed);
+      }
+    }
+  }catch{}
+  return choices;
+}
+function previousEntriesPanel(ev){
+  const choices=previousEntries(ev);
+  if(!choices.length)return "";
+  return '<section class="trip-section trip-card"><h3>Earlier entries on this device</h3>'+
+    '<p class="trip-muted">Choose what to share with everyone. Old replies stay here.</p>'+
+    choices.map(c=>'<div class="trip-section"><p class="prior-entry">'+esc(c.label)+'</p>'+
+      (c.ready?'<button class="btn sm" data-act="ss-publish" data-id="'+esc(c.key)+'">'+(c.area==="rooms"?"Use these assignments":"Share entry")+'</button>':
+        '<p class="trip-muted">The shared bedrooms have changed. Review the differences in Bedrooms.</p>')+'</div>').join("")+'</section>';
+}
+function publishPrevious(ev,key){
+  const choice=previousEntries(ev).find(c=>c.key===key);
+  if(!choice?.ready||pendingWrites)return;
+  const {area,data,marker,label}=choice,me=state.me;
+  if(!confirm((area==="rooms"?"Replace the starting bedroom list for everyone?":"Share this entry with everyone?")+"\n\n"+label))return;
+  mutateSection(area,e=>{
+    if(area==="rooms")e.rooms=data;
+    else if(area==="travel"){if(!e.travel[me])e.travel[me]=data;}
+    else if(area==="attendees"){if(!e.attendees.some(r=>sameName(r.name,me)))e.attendees.push(data);}
+    else if(!e[area].some(r=>r.id===data.id))e[area].push(data);
+  },{onShared:()=>{try{localStorage.setItem(marker,"1");}catch{} announce("Shared with the group");}});
+}
 function viewTripMore(ev){
   return `<section class="trip-section"><div class="section-title"><h2>More</h2></div><div class="route-list">
     ${tripButton('rooms','Bedrooms')}${tripButton('travel','Travel plans')}
     ${tripButton('costs','Shared costs')}${tripButton('todo','Activities & tasks')}</div>
     <section class="trip-section trip-card"><h3>${esc(state.me)}</h3><div class="trip-actions"><button class="btn" data-act="change-name">Change name</button><button class="btn" data-act="go-home">All events</button></div></section>
-    ${tripHost()?tripButton("games","House games","Teams and scores"):""}${organizerPanel()}<footer class="photo-credit">Photo by <a href="https://commons.wikimedia.org/wiki/File:Silver_Star_Moountain_-_panoramio.jpg" target="_blank" rel="noopener noreferrer">Jack Borno</a> · <a href="https://creativecommons.org/licenses/by-sa/3.0/" target="_blank" rel="noopener noreferrer">CC BY-SA 3.0</a> · Cropped and resized.</footer></section>`;
+    ${tripHost()?tripButton("games","House games","Teams and scores"):""}${organizerPanel()}
+    ${previousEntriesPanel(ev)}<footer class="photo-credit">Photo by <a href="https://commons.wikimedia.org/wiki/File:Silver_Star_Moountain_-_panoramio.jpg" target="_blank" rel="noopener noreferrer">Jack Borno</a> · <a href="https://creativecommons.org/licenses/by-sa/3.0/" target="_blank" rel="noopener noreferrer">CC BY-SA 3.0</a> · Cropped and resized.</footer></section>`;
 }
 
 function tripAddPoints(){
@@ -3051,8 +3177,10 @@ function tripAddGame(){
 }
 document.addEventListener("click",e=>{
   const el=e.target.closest("[data-act]");if(!el||!el.dataset.act.startsWith("ss-"))return;
-  const a=el.dataset.act,id=el.dataset.id,ev=currentEvent();if(!ev||!tripIsSilverstar(ev))return;
-  if(a==="ss-refresh"){syncPlan(true);}
+  const a=el.dataset.act,id=el.dataset.id,ev=currentEvent();
+  if(sharePlan&&a==="ss-refresh"){syncPlan(true);return;}
+  if(!ev||!tripIsSilverstar(ev))return;
+  if(a==="ss-publish")publishPrevious(ev,id);
   else if(a==="ss-new-car"){state.ui.ssCarEdit="new";render();}
   else if(a==="ss-vehicle")setVehicleOption(id,el.dataset.key,el.dataset.value);
   else if(a==="ss-village"){
@@ -3063,9 +3191,13 @@ document.addEventListener("click",e=>{
   else if(a==="ss-delete-car")tripRemoveCar(id);
   else if(a==="ss-remove-rider")tripRemoveRider(id,el.dataset.rider);
   else if(a==="ss-new-room"&&tripHost()){state.ui.ssRoomEdit="new";render();}
-  else if(a==="ss-edit-room"&&tripHost()){state.ui.ssRoomEdit=id;render();}
+  else if(a==="ss-edit-room"&&tripHost()){
+    state.ui.ssRoomEdit=id;
+    state.ui.ssRoomBase=JSON.stringify(tripRooms(ev).find(r=>r.id===id));
+    render();
+  }
   else if(a==="ss-delete-room"&&tripHost()){
-    if(confirm("Remove this room?"))mutate(e=>{e.rooms=tripRooms(e).filter(r=>r.id!==id);});
+    if(confirm("Remove this room?"))mutateSection("rooms",e=>{e.rooms=tripRooms(e).filter(r=>r.id!==id);});
   }
   else if(a==="ss-new-team"&&tripHost()){state.ui.ssTeamEdit="new";render();}
   else if(a==="ss-edit-team"&&tripHost()){state.ui.ssTeamEdit=id;render();}
@@ -3117,12 +3249,12 @@ document.addEventListener("click", e => {
     case "gear-sort": {
       const req=currentEvent()?.gearRequests?.find(x=>x.id===id);if(!req||req.by!==state.me)break;
       const sorted=!req.sorted;
-      mutate(ev=>{const r=ev.gearRequests?.find(x=>x.id===id);if(r)r.sorted=sorted;});break;
+      mutateSection("gearRequests",ev=>{const r=ev.gearRequests?.find(x=>x.id===id);if(r)r.sorted=sorted;});break;
     }
     case "task-toggle": {
       const task=currentEvent()?.tasks?.find(t=>t.id===id);if(!task)break;
       const done=!task.done;
-      mutate(ev=>{const row=ev.tasks?.find(t=>t.id===id);if(row)row.done=done;});
+      mutateSection("tasks",ev=>{const row=ev.tasks?.find(t=>t.id===id);if(row)row.done=done;});
       break;
     }
     case "retry-trip": if(CLOUD)cloudLoad();else location.reload();break;
@@ -3168,12 +3300,12 @@ document.addEventListener("submit", e => {
     case "borrow-gear": {
       const title=val("gear-title");if(!title || !tripIsSilverstar(currentEvent()))break;
       const req={id:uid(),title,by:state.me,sorted:false,comments:[]};
-      mutate(ev=>{(ev.gearRequests ||= []).push(req);},{clear:["gear-title"]});break;
+      mutateSection("gearRequests",ev=>{(ev.gearRequests ||= []).push(req);},{clear:["gear-title"]});break;
     }
     case "task-add": {
       const title=val("task-title");if(!title || !tripIsSilverstar(currentEvent()))break;
       const task={id:uid(),title,done:false};
-      mutate(ev=>{if(!Array.isArray(ev.tasks))ev.tasks=[];ev.tasks.push(task);},{clear:["task-title"]});
+      mutateSection("tasks",ev=>{if(!Array.isArray(ev.tasks))ev.tasks=[];ev.tasks.push(task);},{clear:["task-title"]});
       break;
     }
     case "host-login": signInOrganizer();break;
@@ -3239,6 +3371,20 @@ if(CLOUD){
     window.addEventListener("pageshow",()=>cloudLoad());
     document.addEventListener("visibilitychange",()=>{if(!document.hidden)cloudLoad();});
   })();
+} else if(sharePlan){
+  state.events=[makeSilverstarEvent()];
+  const resume=()=>{if(!document.hidden&&state.me)return syncPlan();};
+  document.addEventListener("visibilitychange",resume);
+  window.addEventListener("pageshow",resume);
+  window.addEventListener("online",()=>{lastPlanRead=0;resume();});
+  for(const type of ["pointerdown","keydown","scroll"])document.addEventListener(type,()=>{
+    if(Date.now()-lastActivity>60000)resume();
+    lastActivity=Date.now();
+  },{passive:true});
+  setInterval(()=>{
+    if(Date.now()-lastActivity<120000||Date.now()-lastPlanRead>=120000)return resume();
+  },15000);
+  render();syncPlan();
 } else if(!configured){
   state.events=loadDemoEvents();
   if(feedback){
@@ -3254,7 +3400,6 @@ if(CLOUD){
       try{
         const events=JSON.parse(e.newValue).filter(tripIsSilverstar);
         if(events.some(t=>t.id===SILVERSTAR_ID)){
-          if(sharePlan){const prev=state.events.find(t=>t.id===SILVERSTAR_ID);if(prev)mergePlan(events.find(t=>t.id===SILVERSTAR_ID),{cars:prev.cars,competition:planSection(prev,"competition")});}
           state.events=events;backgroundRender();
         }
       }catch{}
@@ -3264,16 +3409,6 @@ if(CLOUD){
     const trip=makeSilverstarEvent();
     if(feedback)trip.rooms=feedback.rooms;
     state.events.unshift(trip);saveDemoEvents();
-  }
-  if(sharePlan){
-    const trip=state.events.find(e=>e.id===SILVERSTAR_ID);
-    // Never upload an old per-device draft to the group automatically.
-    if(trip){const seed=makeSilverstarEvent();Object.assign(trip,planSection(seed,"competition"),{cars:seed.cars});}
-    syncPlan();
-    const resumePlan=()=>{if(!document.hidden&&state.me&&["games","cars","overview"].includes(state.tab))syncPlan();};
-    document.addEventListener("visibilitychange",resumePlan);
-    window.addEventListener("pageshow",resumePlan);
-    setInterval(()=>{if(!document.hidden&&state.me&&["games","cars"].includes(state.tab))syncPlan();},60000);
   }
   render();
 }else{render();}

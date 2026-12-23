@@ -31,18 +31,135 @@ async function fetch(url,opts={}){
  return {status,ok:status===200,json:async()=>data};
 }
 function session(who){
- const app={},fields={},events={},messages=[];
+ const app={},fields={},events={},messages=[];let timer;
  const store=()=>{const m=new Map();return {setItem:(k,v)=>m.set(k,v),getItem:k=>m.get(k),get length(){return m.size},removeItem:k=>m.delete(k),key:i=>[...m.keys()][i]}};
- const doc={getElementById:id=>id==='app'?app:fields[id],querySelectorAll:()=>[],body:{classList:{toggle(){}}},
+ const doc={getElementById:id=>id==='app'?app:fields[id],querySelectorAll:q=>q.startsWith('#ex-split')?['Pat','Bea'].map(name=>({checked:true,dataset:{name}})):[],body:{classList:{toggle(){}}},
  addEventListener(k,f){(events[k]??=[]).push(f)}};
  const context=vm.createContext({window:{WBW_FEEDBACK:{rooms,sharedPlan:true},addEventListener(){},scrollTo(){}},
   console,document:doc,crypto:webcrypto,confirm:()=>true,location:{pathname:'/',hash:''},Date,URL,
   localStorage:store(),sessionStorage:store(),keyBytes:Uint8Array.from(Buffer.from(key)).buffer,
-  fetch,setInterval(){},AbortSignal,messages});
+  fetch,setInterval(fn){timer=fn},AbortSignal,messages});
  const run=s=>vm.runInContext(s,context);
  run(script);run("toast=(msg)=>messages.push(msg);submitName("+JSON.stringify(who)+");setTab('cars')");
  return {run,fields,app,messages,flush:()=>run('writeQueue'),refresh:()=>run('syncPlan(true)'),
- click:(act,id)=>events.click[0]({target:{closest:()=>({dataset:{act,id}})}})};
+ tick:()=>{run('lastPlanRead=0');return timer()},
+ fill:(id,value)=>fields[id]={value,focus(){}},
+ submit:(form,id,kind)=>events.submit.forEach(fn=>fn({preventDefault(){},target:{closest:()=>({dataset:{form,id,kind}})}})),
+ click:(act,id)=>events.click.forEach(fn=>fn({target:{closest:q=>q==='[data-act]'?{dataset:{act,id}}:null}}))};
+}
+async function sharedSections(a,b){
+ // Start from an existing car/competition-only deployment.
+ const {version,cars,competition}=blob;
+ blob={version,cars,competition};
+ await Promise.all([a.refresh(),b.refresh()]);
+ assert.deepEqual((await (await fetch('/api/plan')).json()).rooms,rooms);
+ const post=async(area,data,admin=false)=>fetch('/api/plan',{method:'POST',headers:admin?{Authorization:'Bearer '+key}:{},
+   body:JSON.stringify({actor:'Pat',version:blob.version,area,data})});
+ assert.equal((await post('rooms',[])).status,403);
+ assert.equal((await post('items',[{id:'t',title:'Forbidden',rooms:[],by:'Pat',note:'',broughtBy:null}])).status,422);
+ assert.equal((await post('rooms',[...rooms,{...rooms[0],id:'other'}],true)).status,422);
+ assert.equal((await post('attendees',[{name:'Pat',guests:1}])).status,422);
+ assert.equal((await post('competition',{...competition,rooms:[]},true)).status,422);
+ a.run("setTab('bringing')");b.run("setTab('bringing')");
+ a.fill('it-title','Breakfast supplies');a.run("addItem('need')");
+ b.fill('it-title','Tea');b.run("addItem('bring')");
+ await Promise.all([a.flush(),b.flush()]);
+ assert.equal(blob.items.length,2,a.messages+' '+b.messages);
+ const refresh=async()=>Promise.all([a.refresh(),b.refresh()]);
+ await refresh();
+ const id=blob.items.find(r=>r.title==='Breakfast supplies').id;
+ for(const s of [a,b]){
+   assert.match(s.app.innerHTML,/Breakfast supplies/);
+   assert.match(s.app.innerHTML,/Tea/);
+   s.run('claim('+JSON.stringify(id)+')');
+ }
+ await Promise.all([a.flush(),b.flush()]);
+ const winner=blob.items.find(r=>r.id===id).broughtBy;
+ assert.ok(['Pat','Bea'].includes(winner));
+ await refresh();
+ for(const s of [a,b])assert.equal(s.run('currentEvent().items.find(r=>r.id==='+JSON.stringify(id)+').broughtBy'),winner);
+ const owner=winner==='Pat'?a:b;
+ owner.run('cancelClaim('+JSON.stringify(id)+')');await owner.flush();
+ assert.equal(blob.items.find(r=>r.id===id).broughtBy,null);
+ await refresh();
+ for(const s of [a,b]){
+   s.fill('cm-item-'+id,'From '+s.run('state.me'));s.submit('comment',id,'item');
+ }
+ await Promise.all([a.flush(),b.flush()]);
+ assert.equal(blob.items.find(r=>r.id===id).comments.length,2);
+ assert.equal((await post('items',blob.items.filter(r=>r.by!=='Bea'))).status,422);
+ b.fill('it-title','Goggles');b.run("setAddMode('packing');addItem('need')");
+ b.fill('gear-title','Gloves');b.submit('borrow-gear');
+ await b.flush();await a.refresh();
+ assert.match(a.app.innerHTML,/Goggles/);assert.match(a.app.innerHTML,/Gloves/);
+ const gear=blob.gearRequests[0].id;
+ a.fill('cm-gear-'+gear,'I have a spare pair');a.submit('comment',gear,'gear');await a.flush();await b.refresh();
+ assert.match(b.app.innerHTML,/I have a spare pair/);
+ b.click('gear-sort',gear);await b.flush();assert.equal(blob.gearRequests[0].sorted,true);
+ a.run("rsvpIn()");b.run("rsvpIn()");
+ await Promise.all([a.flush(),b.flush()]);assert.equal(blob.attendees.length,2);
+ assert.equal((await post('attendees',[])).status,422);
+ b.fill('tv-arrive-from','Test stop');b.submit('travel');
+ a.fill('tv-arrive-from','Other stop');a.submit('travel');
+ await Promise.all([a.flush(),b.flush()]);
+ assert.equal(blob.travel.Bea.arrive.place,'Test stop');assert.equal(blob.travel.Pat.arrive.place,'Other stop');
+ assert.equal((await post('travel',{})).status,422);
+ a.fill('ex-title','Groceries');a.fill('ex-amount','20.00');a.submit('expense');
+ a.fill('td-title','Hike');a.submit('idea');a.fill('task-title','Buy supplies');a.submit('task-add');
+ await a.flush();await b.refresh();
+ b.run("setTab('todo');toggleInterest(currentEvent().ideas[0].id)");
+ b.click('task-toggle',blob.tasks[0].id);await b.flush();
+ assert.equal(blob.tasks[0].done,true);assert.deepEqual(blob.ideas[0].interested,['Pat','Bea']);
+ b.run("setTab('costs')");assert.match(b.app.innerHTML,/Groceries/);
+ a.run("toggleSettled(currentEvent().expenses[0].id)");await a.flush();assert.equal(blob.expenses[0].settled,true);
+ b.run("setTab('rooms');tripSaveRoom('test')");
+ assert.doesNotMatch(b.app.innerHTML,/ss-edit-room/);
+ a.run("setTab('more')");
+ const previous={id:'silverstar2027',rooms:[{...rooms[0],name:'Local room'}]};
+ a.run('localStorage.setItem(EKEY,'+JSON.stringify(JSON.stringify([previous]))+');render()');
+ assert.match(a.app.innerHTML,/Use these assignments/);
+ a.click('ss-publish',a.run('previousEntries(currentEvent())[0].key'));await a.flush();
+ assert.equal(blob.rooms[0].name,'Local room');
+ await b.tick();assert.match(b.app.innerHTML,/Local room/);
+ a.run("setTab('rooms')");a.click('ss-edit-room','test');
+ a.fill('ss-room-name-test','Garden room');a.fill('ss-room-side-test','Side A');
+ a.fill('ss-room-cap-test','10');a.fill('ss-room-people-test',rooms[0].people.join(', '));
+ b.run('document.hidden=true');
+ a.submit('ss-room','test');await a.flush();await b.tick();
+ assert.doesNotMatch(b.app.innerHTML,/Garden room/);
+ b.run('document.hidden=false;document.activeElement={matches:()=>true}');
+ await b.tick();
+ assert.equal(b.run("currentEvent().rooms[0].name"),'Garden room');
+ assert.equal(b.run("pendingRender"),true);assert.doesNotMatch(b.app.innerHTML,/Garden room/);
+ b.run('document.activeElement=null;backgroundRender()');
+ assert.match(b.app.innerHTML,/Garden room/);
+ b.run("setTab('overview')");assert.match(b.app.innerHTML,/Side A · Garden room/);
+ b.run("setTab('bringing')");assert.match(b.app.innerHTML,/Breakfast supplies/);
+ assert.equal(b.run('localStorage.getItem(EKEY)'),undefined);
+ assert.deepEqual(blob.cars,cars);assert.deepEqual(blob.competition,competition);
+ const c=session('Cory');await c.refresh();
+ c.run('setTab("rooms")');assert.match(c.app.innerHTML,/Garden room/);
+ for(const tab of ['overview','cars','bringing','games','rooms','todo','more','travel','costs']){
+   c.run('setTab('+JSON.stringify(tab)+')');
+   assert.match(c.app.innerHTML,/Shared with the group/);
+   assert.doesNotMatch(c.app.innerHTML,/stay on this device|On this device|ss-new-room/);
+ }
+ const old={id:'silverstar2027',items:[{id:'old',by:'Cory',title:'Old cocoa',note:'',broughtBy:'Cory',comments:[{by:'Ali',body:'Private test'}]},
+   {id:'x',by:'Ali',title:'Other device entry'}],rooms:[{...rooms[0],name:'Old beds'}]};
+ c.run('localStorage.setItem(EKEY,'+JSON.stringify(JSON.stringify([old]))+');setTab("more")');
+ assert.match(c.app.innerHTML,/Old cocoa/);assert.doesNotMatch(c.app.innerHTML,/Other device entry|Old beds/);
+ assert.doesNotMatch(JSON.stringify(blob),/Old cocoa|Private test/);
+ c.click('ss-publish',c.run('previousEntries(currentEvent())[0].key'));await c.flush();await b.refresh();
+ assert.match(b.app.innerHTML,/Old cocoa/);assert.doesNotMatch(JSON.stringify(blob),/Private test/);
+ assert.equal(c.run('previousEntries(currentEvent()).length'),0);
+ c.click("host-open");await c.run("openOrganizerFile({size:32,arrayBuffer:async()=>keyBytes})");
+ assert.match(c.app.innerHTML,/shared bedrooms have changed/);
+ assert.equal(c.run('previousEntries(currentEvent())[0].ready'),false);
+ assert.doesNotMatch(JSON.stringify(blob),/Old beds/);
+ b.run('const connected=fetch;fetch=async()=>{throw Error("offline")}');
+ await b.refresh();assert.match(b.app.innerHTML,/Offline/);
+ b.run('fetch=connected');await b.tick();assert.match(b.app.innerHTML,/Shared with the group/);
+ console.log('PASS: upgrade, shared Bringing, simultaneous claims and replies, gear, packing, RSVP, travel, expenses, tasks, activities, bedrooms, guest safeguards and opt-in recovery.');
 }
 async function test(){
  const a=session('Pat'),b=session('Bea');
@@ -80,7 +197,8 @@ async function test(){
  await b.refresh();assert.equal(b.run('tripScore(currentEvent(),currentEvent().teams[1].id)'),5);
  assert.ok(b.app.innerHTML.indexOf('Team Bea')<b.app.innerHTML.indexOf('Team Ali'));
  a.click('ss-undo-result','ss-game-0');await a.flush();assert.equal(blob.competition.scores.length,0);
- a.run("lockOrganizer();render()");assert.doesNotMatch(a.app.innerHTML,/ss-new-team|ss-score-game/);
+ await sharedSections(a,b);
+ a.run("setTab('games');lockOrganizer();render()");assert.doesNotMatch(a.app.innerHTML,/ss-new-team|ss-score-game/);
  b.run("setTab('cars');tripRemoveRider('ss-car-1','Ali')");await b.flush();assert.deepEqual(blob.cars[1].riders,[]);
  assert.equal(blob.competition.teams.length,4);
  process.env.VERCEL_ENV='production';

@@ -4,19 +4,23 @@ The Vercel Preview for feature/silverstar-trip-hub-2027 serves the trip at / and
 
 ## Guest access
 
-Anyone with the link can read the roster, cars and competition standings and update passenger lists. Add someone to another car to move them. Known seat limits apply. A driver can select one drivetrain and one tire type and manage their vehicle. A first name is a convenience, so avoid private pickup addresses or contact details.
+Anyone with the link can see the trip, including packing lists, travel plans and expenses. Guests can update passenger lists, make requests, claim items, reply and share plans. Add someone to another car to move them. Known seat limits apply. A driver can select one drivetrain and one tire type and manage their vehicle. A first name is a convenience, so avoid private pickup addresses or contact details.
 
 Thursday through Sunday plans and village links are on Home. The Games tab shows the rules, each event and standings. No passengers, team memberships or captains are preselected.
 
 ## Organizing
 
-Use Organizer sign-in in Games or More and select the private organizer file. It stays in tab memory to authorize the scorekeeper and car management requests. Sign out in More when finished. Do not distribute the file to guests.
+Use Organizer sign-in in Games or More and select the private organizer file. It stays in tab memory. Only the organizer can edit bedrooms, teams and scores. Bedroom changes also update the personal summary on Home. Sign out in More when finished. Do not distribute the file to guests.
 
 Create two to four teams when ready. Each captain counts toward their team. Rank teams in each game for 5, 3, 2 or 1 point, or skip for zero. Tied teams receive the same points, then skip the occupied places. Edit result replaces that game’s scores. Undo result clears them. Award points tracks adjustments separately.
 
 ## Preview storage
 
-Only Cars and Games sync. Other features, including organizer room changes, use the existing per-device preview. Earlier test data is never uploaded automatically. Refresh the shared sections manually or let the app check for new data while viewing them. Credentials and writes are confined to the preview endpoint. The API uses a private Vercel Blob store and version-checked writes. Unconfigured and production environments return 404 for this endpoint.
+Every section uses the same shared trip. The server seeds missing bedrooms from the configured assignments without replacing existing data. The app checks for changes on navigation, when the trip becomes visible and periodically while open. Refresh checks immediately. Background changes wait for active fields to lose focus before replacing the view.
+
+Name, last tab, organizer access and unfinished forms stay in the browser. More offers an optional import of eligible entries from this browser’s older preview. Only confirmed entries are shared. Earlier replies stay local. An organizer can import a previous room list only while the shared list still matches the starting assignments.
+
+Credentials and writes are confined to the preview endpoint. The API uses a private Vercel Blob store and version-checked writes. Unconfigured and production environments return 404 for this endpoint.
 
 The build uses the branch-scoped SILVERSTAR_FEEDBACK_ROOMS roster and obtains the existing organizer file verifier from SILVERSTAR_FEEDBACK_HTML. SSPLAN_STORE_ID is supplied by the Preview storage connection. Vercel provides rotating OIDC authentication. Do not use production storage for testing.
 

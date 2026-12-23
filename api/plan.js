@@ -1,4 +1,3 @@
-// Only cars and competition records are shared. Never persist a guest's local trip or organizer file.
 const {get,put,BlobPreconditionFailedError}=require('@vercel/blob');
 const {randomUUID,createHash,timingSafeEqual}=require('node:crypto');
 const {gunzipSync}=require('node:zlib');
@@ -39,6 +38,7 @@ function validCars(cars,prior,actor,admin,people){
   return unique(occupied.map(clean));
 }
 function validCompetition(data,people){
+  if(!record(data)||!allowed(data,['teams','games','scores']))return false;
   const {teams,games,scores}=data;
   if(![teams,games,scores].every(rows=>Array.isArray(rows)&&rows.every(x=>validId(x.id))&&unique(rows.map(x=>x.id))))return false;
   if(teams.length>4||games.length>80||scores.length>600||!unique(teams.map(t=>clean(t.name))))return false;
@@ -59,10 +59,105 @@ function validCompetition(data,people){
     seen.add(k);return true;
   });
 }
+// Publish only the selected section. The organizer file and browser session never enter the plan.
+const areas=['cars','competition','rooms','items','gearRequests','attendees','travel','tasks','ideas','expenses'];
+const record=v=>!!v&&typeof v==='object'&&!Array.isArray(v);
+const person=n=>text(n,60)&&n.trim()===n&&n!==''&&!(n in Object.prototype);
+const names=(xs,max=80)=>Array.isArray(xs)&&xs.length<=max&&xs.every(person)&&unique(xs.map(clean));
+const title=s=>text(s,240)&&!!clean(s);
+const same=(a,b)=>JSON.stringify(a)===JSON.stringify(b);
+const rows=(list,max)=>Array.isArray(list)&&list.length<=max&&list.every(x=>record(x)&&validId(x.id))&&unique(list.map(x=>x.id));
+const roster=()=>JSON.parse(process.env.SILVERSTAR_FEEDBACK_ROOMS);
+function validRooms(list){
+  return rows(list,50)&&list.every(r=>allowed(r,['id','name','side','capacity','people','notes'])&&
+    title(r.name)&&text(r.side??'')&&text(r.notes??'',1200)&&names(r.people,25)&&
+    (r.capacity==null||(Number.isInteger(r.capacity)&&r.capacity>0&&r.capacity<=25&&r.people.length<=r.capacity)))&&
+    unique(list.flatMap(r=>r.people).map(clean));
+}
+function validTravel(next,old,actor){
+  if(!record(next)||Object.keys(next).length>80)return false;
+  for(const who of new Set([...Object.keys(old),...Object.keys(next)])){
+    if(!person(who)||(who!==actor&&!same(old[who],next[who])))return false;
+  }
+  if(!Object.hasOwn(next,actor))return true;
+  const p=next[actor],r=p?.ride;
+  return record(p)&&allowed(p,['arrive','depart','ride','updatedAt'])&&text(p.updatedAt)&&
+    [p.arrive,p.depart].every(leg=>record(leg)&&allowed(leg,['date','time','method','place','details'])&&
+      text(leg.date,10)&&text(leg.time,8)&&text(leg.method)&&text(leg.place,240)&&text(leg.details,1200))&&
+    record(r)&&allowed(r,['offer','need','note'])&&typeof r.offer==='boolean'&&typeof r.need==='boolean'&&text(r.note,1200);
+}
+function validComments(next=[],old=[],actor){
+  if(!rows(next,150))return false;
+  const prior=new Map(old.map(c=>[c.id,c]));
+  return old.every(c=>c.by===actor||next.some(n=>n.id===c.id))&&next.every(c=>
+    prior.has(c.id)?same(c,prior.get(c.id)):
+    allowed(c,['id','by','body','at'])&&c.by===actor&&text(c.body,1600)&&clean(c.body)&&text(c.at));
+}
+function validList(area,next,old,actor,admin){
+  if(!rows(next,500))return false;
+  const prior=new Map(old.map(r=>[r.id,r]));
+  const ids=new Set(next.map(r=>r.id));
+  for(const r of old){
+    if(ids.has(r.id))continue;
+    if(area==='items'&&(r.personal?r.owner===actor:r.by===actor||admin))continue;
+    if(area==='expenses'&&r.paidBy===actor||area==='ideas'&&r.by===actor)continue;
+    return false;
+  }
+  return next.every(r=>{
+    const was=prior.get(r.id);
+    if(was&&same(r,was))return true;
+    if(!title(r.title)||!validComments(r.comments,was?.comments,actor))return false;
+    const fixed=keys=>!was||keys.every(k=>was[k]===r[k]);
+    switch(area){
+      case 'items':
+        return allowed(r,['id','by','title','note','personal','owner','broughtBy','comments'])&&
+          text(r.note,1200)&&fixed(['title','note','by','owner','personal'])&&(was||r.by===actor)&&
+          (r.personal===true?r.owner===r.by&&r.broughtBy===null:
+            r.personal===undefined&&r.owner===undefined&&Object.hasOwn(r,'broughtBy')&&
+            (was?.broughtBy===r.broughtBy||(!was?.broughtBy||was.broughtBy===actor)&&(r.broughtBy===actor||r.broughtBy===null)));
+      case 'gearRequests':
+        return allowed(r,['id','title','by','sorted','comments'])&&fixed(['title','by'])&&
+          typeof r.sorted==='boolean'&&(r.by===actor||was&&was.sorted===r.sorted);
+      case 'tasks':
+        return allowed(r,['id','title','done'])&&fixed(['title'])&&typeof r.done==='boolean';
+      case 'ideas':
+        return allowed(r,['id','title','by','note','link','interested','comments'])&&fixed(['title','by','note','link'])&&
+          (was||r.by===actor)&&text(r.note,1200)&&text(r.link,1500)&&(!r.link||/^https?:\/\//i.test(r.link))&&
+          names(r.interested)&&same(r.interested.filter(n=>n!==actor),(was?.interested||[]).filter(n=>n!==actor));
+      case 'expenses':
+        return allowed(r,['id','title','paidBy','splitBetween','settled','amount','comments'])&&
+          person(r.paidBy)&&Number.isFinite(r.amount)&&r.amount>0&&r.amount<1e7&&names(r.splitBetween)&&r.splitBetween.length>0&&
+          typeof r.settled==='boolean'&&fixed(['title','paidBy','amount'])&&
+          (!was||same(was.splitBetween,r.splitBetween)&&(was.settled===r.settled||actor===r.paidBy));
+      default:return false;
+    }
+  });
+}
+function validSection({area,data,actor},plan,admin){
+  const old=plan[area];
+  if(area==='rooms')return admin&&validRooms(data);
+  if(area==='competition'||area==='cars'){
+    const people=new Set([...roster(),...plan.rooms].flatMap(r=>r.people));
+    // Removing a temporary bed must not invalidate an existing car or team.
+    for(const car of plan.cars)for(const n of [car.driver,...car.riders])people.add(n);
+    for(const team of plan.competition?.teams||[])for(const n of [...team.members,team.captain])if(n)people.add(n);
+    return area==='cars'?validCars(data,old,actor,admin,people):admin&&validCompetition(data,people);
+  }
+  if(area==='travel')return validTravel(data,old,actor);
+  if(area==='attendees'){
+    const others=list=>list.filter(a=>clean(a.name)!==clean(actor));
+    return Array.isArray(data)&&data.every(a=>record(a)&&allowed(a,['name','guests'])&&a.guests===0)&&
+      names(data.map(a=>a.name))&&same(others(data),others(old));
+  }
+  return validList(area,data,old,actor,admin);
+}
 async function read(){
   const file=await get(name,{...options,useCache:false});
-  if(!file)return {plan:{version:'start',cars:startingCars(),competition:null}};
-  return {plan:await new Response(file.stream).json(),etag:file.blob.etag};
+  // Older plans have just cars and competition. Seed missing fields without writing on a read.
+  const stored=file?await new Response(file.stream).json():{};
+  const plan={version:'start',cars:startingCars(),competition:null,rooms:roster(),items:[],gearRequests:[],
+    attendees:[],travel:{},tasks:[],ideas:[],expenses:[],...stored};
+  return {plan,etag:file?.blob.etag};
 }
 module.exports=async function handler(req,res){
   res.setHeader('Cache-Control','private, no-store');
@@ -75,15 +170,14 @@ module.exports=async function handler(req,res){
     if(!/^application\/json\b/i.test(req.headers['content-type']||'')||
       (req.headers['sec-fetch-site']&&req.headers['sec-fetch-site']!=='same-origin'))return reject(403,'Use the trip page.');
     const body=req.body;
-    if(!body||!['cars','competition'].includes(body.area)||!text(body.actor,60)||!clean(body.actor)||
-      JSON.stringify(body).length>95000)return reject(400,'Invalid update.');
+    if(!record(body)||!areas.includes(body.area)||!person(body.actor)||Buffer.byteLength(JSON.stringify(body))>350000)
+      return reject(400,'Invalid update.');
     const admin=isHost(req);
-    if(body.area==='competition'&&!admin)return reject(403,'Organizer access required.');
-    const people=new Set(JSON.parse(process.env.SILVERSTAR_FEEDBACK_ROOMS).flatMap(r=>r.people));
+    if(['competition','rooms'].includes(body.area)&&!admin)return reject(403,'Organizer access required.');
     const {plan,etag}=await read();
     if(body.version!==plan.version)return res.status(409).json(plan);
     let valid=false;
-    try{valid=body.area==='cars'?validCars(body.data,plan.cars,body.actor,admin,people):validCompetition(body.data,people);}catch{}
+    try{valid=validSection(body,plan,admin);}catch{}
     if(!valid)return reject(422,'Check the trip roster, seats and entries.');
     const next={...plan,version:randomUUID(),[body.area]:body.data};
     try{
