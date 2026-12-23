@@ -679,10 +679,41 @@
   .trip-card .trip-actions>.trip-form{width:100%}
   .trip-mode .trip-dock button{padding-inline:0}
   @media(max-width:380px){.trip-mode .trip-dock button{font-size:11px}.vehicle-options button{font-size:13px}}
+  .game-group{margin:24px 0}.game-group .trip-list{margin:0}
+  .tv-invite{background:linear-gradient(118deg,#1e424b,#183041 78%);border:1px solid #3b6067;border-radius:18px;display:flex;align-items:center;flex-wrap:wrap;gap:14px;padding:18px;margin-top:14px}
+  .tv-invite>div{flex:1 1 200px}.tv-invite p{margin-top:5px}.tv-invite .primary{flex:auto}
+  body:has(#tv-view[open]){overflow:hidden}
+  #tv-view{padding:0;border:none;margin:0;width:100%;max-width:none;height:100%;max-height:none;color:var(--snow);background:radial-gradient(ellipse at 80% 0,#224552 0,transparent 60%),var(--night)}
+  #tv-view::backdrop{background:var(--night)}
+  .screen-shell{min-height:100%;display:flex;flex-direction:column;padding:clamp(16px,3vw,60px) 5vw}
+  #tv-view header{display:flex;justify-content:space-between;align-items:center;background:none;position:static;border:0;flex-wrap:wrap;gap:10px;padding:0}
+  #tv-view header span,#tv-view header div{display:flex;gap:12px;align-items:center;font-size:clamp(18px,2vw,36px);font-weight:600}
+  #tv-view .mountain-mark{width:1.6em;height:auto}
+  #tv-view .btn{font-size:clamp(16px,1.6vw,38px);padding:.65em 1.15em}
+  #tv-view header .btn{font-size:clamp(14px,1.1vw,28px)}
+  .screen-main{margin:auto;width:100%;padding:4vh 0}
+  #tv-view h1{font-size:clamp(30px,min(5.1vw,8.2vh),124px);line-height:1.1;font-weight:650;letter-spacing:-.035em;text-wrap:balance}
+  #tv-view p{font-size:clamp(18px,min(2.4vw,4.2vh),65px);line-height:1.38;color:var(--mist);margin-top:1.6vh;text-wrap:balance}
+  .screen-picks{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:1.2vw;margin-top:5vh}
+  .screen-picks button{display:flex;flex-direction:column;justify-content:space-between;text-align:left;gap:2vh;min-height:18vh;padding:1.8vw;background:#1c3341;color:var(--snow);border-radius:1.4vw;border:1px solid #43616a;cursor:pointer}
+  .screen-picks button:is(:hover,:focus-visible){border-color:var(--mint);background:#234750}
+  #tv-view small{color:var(--mint);font-size:clamp(15px,1.6vw,38px);font-weight:600}
+  .screen-picks strong{font-size:clamp(20px,2.3vw,58px);line-height:1.12;letter-spacing:-.02em}
+  .screen-slide{text-align:center;margin:auto;max-width:86vw}.screen-slide small{display:block;margin-bottom:3vh}
+  .screen-answer{min-height:1.2em;color:var(--mint);font-size:clamp(25px,min(4vw,6vh),92px);font-weight:650;line-height:1.15;margin-top:4vh;text-wrap:balance}
+  .screen-controls{display:flex;justify-content:center;align-items:center;flex-wrap:wrap;gap:14px;margin-top:6vh}
+  .screen-hint{color:var(--mist);font-size:clamp(14px,1.2vw,30px);margin-top:2.4vh}
+  @media(max-width:760px){
+    .screen-picks{grid-template-columns:repeat(2,minmax(0,1fr));gap:10px;margin-top:24px}
+    .screen-picks button{padding:14px;border-radius:16px;min-height:125px}
+    #tv-view header div{gap:6px}#tv-view header .btn{padding:8px 10px}
+    .tv-invite .primary{width:100%}
+  }
 </style>
 </head>
 <body>
 <div id="app"></div>
+<dialog id="tv-view" aria-label="SilverStar TV games"></dialog>
 
 <div class="toast" id="toast" role="status" aria-live="polite">
   <span id="toast-msg"></span>
@@ -2627,6 +2658,119 @@ function viewTripEvent(ev){
     esc(active.charAt(0).toUpperCase()+active.slice(1))+'">'+(sharePlan?planNotice():"")+heading+panel+'</div>'+(sharePlan?"":'<div class="trip-context">'+statusHtml()+'</div>')+'</main>' +
     '<nav class="trip-dock guest-dock" role="tablist" aria-label="Trip navigation">'+dock+'</nav>';
 }
+// IDs persist with the scorebook. Only these fixed destinations can open from a game.
+const weekendExtras=[
+  ["ss-tv-quiz","SilverStar pub quiz","TV · 15 min","Three rounds of five. Give each team a pen and paper. Lock in one answer per question before the reveal. Most correct out of 15 wins."],
+  ["ss-tv-sporcle","Sporcle country relay","TV · 8 min","Start Countries of the World. Each team gets 10 seconds to name a new country. The host types it in. Play 10 turns each, rotating speakers. Most accepted answers wins.","https://www.sporcle.com/games/g/world","Open Sporcle"],
+  ["ss-tv-world","WorldGuessr","TV · 10 min","Choose singleplayer. Explore each street view for 45 seconds. Teams write down the country before the host drops a pin. Play five locations. Most correct countries wins.","https://www.worldguessr.com/","Open WorldGuessr"],
+  ["ss-tv-time","TimeGuessr","TV · 10 min","Show the five daily photos. Teams write a country and a year before the host submits a guess. Award one point for the right country and one for the closest year, including ties. Highest total wins.","https://timeguessr.com/play?mode=daily","Open TimeGuessr"],
+  ["ss-tv-jet","JetPunk general knowledge","TV · 8 min","Display the questions and read the first 10 aloud. Give teams 20 seconds per question to write an answer. Keep the answer key off screen until everyone’s done. Most correct wins.","https://www.jetpunk.com/quizzes/general-knowledge-quiz-1","Open JetPunk"],
+  ["ss-tv-song","Bandle song challenge","TV · 3 min","Play today’s song through the TV, adding one instrument at a time. Each team writes down a single guess and the stage they locked it in. Earliest correct song title wins. Teams on the same stage tie.","https://bandle.app/","Open Bandle"],
+  ["ss-pair-egg","Partner egg toss","Outdoor · 10 min","Pick two pairs per team and give each pair an egg. Start one metre apart and toss back and forth. After each catch, both take a step back. A drop or crack ends that run. Add both pairs’ clean catches. Most wins. Use a soft ball indoors or if it’s icy."],
+  ["ss-party-fish","Fishbowl","Party · 20 min","Everyone puts one funny name or phrase in a bowl. Take 30-second team turns. First describe it, then act it out, then give one word. Refill the bowl with the same slips between rounds. Rotate clue-givers. Most correct guesses across all three rounds wins."],
+  ["ss-party-cheers","Cheers to the Governor","Party · 6 min","Each team gets 90 seconds to count around a circle to 21. At 21, toast and add a rule, like clapping instead of saying seven. A mistake restarts the count. Most completed rounds wins. Break ties with the last count."],
+  ["ss-party-medusa","Medusa cup duel","Party · 8 min","Send two players per team to a table with empty cups. Heads down. On three, look at someone from another team. If you lock eyes, race to flip your cup upright. Each win earns one point. Rotate players after each of five rounds. Most points wins."],
+  ["ss-party-pong","Beer pong shootout","Party · 10 min","Set six cups of water in a triangle. Each team gets 12 throws, taking turns down the lineup. Remove each hit cup and reset the rack between teams. Most cups hit wins. Keep drinks on the side."]
+];
+const tvGames=weekendExtras.filter(([id])=>id.startsWith("ss-tv-"));
+const quizTopics=["Snow day","On repeat","Around the world"];
+const pubQuestions=[
+  ["What’s the name of the target made of rings in curling?","The house"],
+  ["A skier lands a 1080. How many full spins is that?","Three"],
+  ["Which Canadian city hosted the 1988 Winter Olympics?","Calgary"],
+  ["Which two sports make up the Winter Olympic biathlon?","Cross-country skiing and rifle shooting"],
+  ["Which letter do ski jumpers usually form with their skis in flight?","V"],
+  ["Which Canadian singer headlined the 2021 Super Bowl halftime show?","The Weeknd"],
+  ["In Mean Girls, which day of the week is for wearing pink?","Wednesday"],
+  ["Which duo released the song “Hey Ya!”?","OutKast"],
+  ["What’s the name of the paper company in the US version of The Office?","Dunder Mifflin"],
+  ["Which band released both “Mr. Brightside” and “Somebody Told Me”?","The Killers"],
+  ["Which country shares a land border with both Portugal and France?","Spain"],
+  ["In which country would you find Machu Picchu?","Peru"],
+  ["What’s the provincial capital of Newfoundland and Labrador?","St. John’s, Newfoundland and Labrador"],
+  ["Which country has the cities of Perth, Brisbane and Adelaide?","Australia"],
+  ["Which continent do both the Equator and the prime meridian cross on land?","Africa"]
+];
+const screenRound={id:"",step:-1};
+function tvAction(action,label,id="",primary=false){
+  return `<button type="button" class="btn${primary?" primary":""}" data-act="ss-tv-${action}" data-id="${esc(id)}">${esc(label)}</button>`;
+}
+function launchLink(game){
+  return game?.[4]?`<a class="btn primary" target="_blank" rel="noopener noreferrer" href="${esc(game[4])}">${esc(game[5])} ↗</a>`:"";
+}
+function screenContent(ev){
+  const choices=tvGames.filter(([id])=>ev.games.some(g=>g.id===id));
+  const game=choices.find(([id])=>id===screenRound.id);
+  const {step}=screenRound;
+  const home=tvAction("home","All TV games");
+  if(!game)return `<div class="screen-title"><h1>Pick a round</h1>
+    <p>One host at the laptop. One answer sheet per team.</p></div>
+    <div class="screen-picks">${choices.map(([id,title,kind],i)=>
+      `<button data-act="ss-tv-open" data-id="${id}"><small>0${i+1} &nbsp; / &nbsp; ${esc(kind.split(" · ")[1])}</small><strong>${esc(title)}</strong></button>`).join("")}</div>`;
+  if(step<0||game[4])return `<section class="screen-slide">
+    <small>${esc(game[2])}</small><h1>${esc(game[1])}</h1>
+    <p>${esc(game[3])}</p>
+    <div class="screen-controls">${home}${launchLink(game)||tvAction("next","Start quiz","",true)}</div>
+    <div class="screen-hint">${game[4]?"Opens in a new tab. Come back here for the next round.":"Use → to reveal or advance and ← to go back."}</div></section>`;
+  const index=Math.floor(step/2),revealed=step%2===1;
+  if(index===pubQuestions.length)return `<section class="screen-slide"><small>SilverStar pub quiz</small>
+    <h1>That’s a wrap</h1><p>Add up each team’s correct answers out of ${pubQuestions.length}. The organizer can enter the places in Games.</p>
+    <div class="screen-controls">${tvAction("back","Last answer")}${home}${tvAction("close","Back to Games","",true)}</div></section>`;
+  const [question,answer]=pubQuestions[index];
+  return `<section class="screen-slide">
+    <small>${quizTopics[Math.floor(index/5)]} &nbsp; / &nbsp; ${index+1} of ${pubQuestions.length}</small>
+    <h1>${esc(question)}</h1>
+    <div class="screen-answer">${revealed?esc(answer):""}</div>
+    <div class="screen-controls">${tvAction("back","Back")}${tvAction("next",revealed?(index===pubQuestions.length-1?"Finish":"Next question"):"Reveal answer","",true)}</div>
+    <div class="screen-hint">← Back &nbsp; · &nbsp; → Reveal or advance</div></section>`;
+}
+// Keep the presentation outside the trip render tree. A background sync won't reset it.
+function showTv(action,id=""){
+  const ev=currentEvent(),dialog=document.getElementById("tv-view");
+  if(!dialog||!ev||state.tab!=="games")return;
+  if(action==="close"){dialog.close();return;}
+  if(action==="full"){
+    const change=document.fullscreenElement?document.exitFullscreen():document.documentElement.requestFullscreen();
+    change?.catch(()=>announce("Use your browser’s full-screen command."));
+    return;
+  }
+  if(action==="home"||action==="open"){
+    screenRound.id=action==="home"?"":id;
+    screenRound.step=-1;
+  }else if(screenRound.id==="ss-tv-quiz"){
+    screenRound.step=Math.max(-1,Math.min(pubQuestions.length*2,screenRound.step+(action==="next"?1:-1)));
+  }else return;
+  if(!dialog.open){
+    dialog.dataset.exitFull=document.fullscreenElement?"no":"yes";
+    dialog.showModal();
+    dialog.onclose=()=>{
+      if(dialog.dataset.exitFull==="yes"&&document.fullscreenElement)document.exitFullscreen().catch(()=>{});
+    };
+  }
+  dialog.innerHTML=`<div class="screen-shell"><header><span>${mountainMark()} SilverStar</span>
+    <div>${document.fullscreenEnabled?tvAction("full","Full screen"):""}${tvAction("close","Exit TV")}</div></header>
+    <div class="screen-main" aria-live="polite">${screenContent(ev)}</div></div>`;
+  dialog.scrollTop=0;
+  (dialog.querySelector(".screen-main .primary")||dialog.querySelector(".screen-main button"))?.focus({preventScroll:true});
+}
+document.addEventListener("keydown",e=>{
+  if(!document.getElementById("tv-view")?.open||e.altKey||e.ctrlKey||e.metaKey)return;
+  if(e.key==="ArrowRight"||e.key==="ArrowLeft"){
+    e.preventDefault();
+    if(!e.repeat)showTv(e.key==="ArrowRight"?"next":"back");
+  }
+});
+function gameGroups(ev,games){
+  const sets=new Map([["TV games",[]],["Partner & outdoor",[]],["Party games",[]],["Other challenges",[]]]);
+  for(const g of games){
+    const key=tvGames.some(([id])=>id===g.id)?"TV games":g.kind.startsWith("Outdoor")?"Partner & outdoor":
+      g.kind.startsWith("Party")||g.kind==="Optional drinking"||g.id==="ss-game-11"?"Party games":"Other challenges";
+    sets.get(key).push(g);
+  }
+  return [...sets].filter(([,group])=>group.length).map(([title,group])=>
+    `<section class="game-group"><div class="section-title"><h3>${title}</h3><span>${group.length}</span></div>
+    <div class="trip-list">${group.map(g=>gamePanel(ev,g)).join("")}</div></section>`).join("");
+}
 function makeSilverstarEvent(){
   const list=["Pat","Jer","Thomas","Jonah","Nelson"];
   const types=[
@@ -2649,7 +2793,10 @@ function makeSilverstarEvent(){
     attendees:[],items:[],expenses:[],travel:{},ideas:[],
     cars:list.map((driver,i)=>({id:"ss-car-"+i,driver,label:driver==="Nelson"?"Rental vehicle":"Vehicle",seats:null,riders:[],notes:""})),
     rooms:[],teams:[],scores:[],
-    gameListVersion:2,games:types.map((x,i)=>({id:"ss-game-"+i,title:x[0],kind:x[1],note:x[2]})),
+    gameListVersion:3,games:[
+      ...types.map((x,i)=>({id:"ss-game-"+i,title:x[0],kind:x[1],note:x[2]})),
+      ...weekendExtras.map(([id,title,kind,note])=>({id,title,kind,note}))
+    ],
     trip:{kind:"silverstar",expected:22,accommodation:"https://www.airbnb.ca/rooms/1382108744325018989",
       liftTickets:"https://www.skisilverstar.com/tickets-passes/winter-tickets/",
       sharedDoc:"https://docs.google.com/document/d/1yB_QYJkMd6exwzHgnrO3v3VLBwxC6uxkR_Y1jMP-6Ek/edit"}};
@@ -3087,6 +3234,7 @@ function gamePanel(ev,g){
     <div class="match-row"><div><div class="trip-label">${esc(kind)}</div><h3>${esc(g.title)}</h3></div>
     ${admin&&teams.length>=2&&!editing?`<button class="btn sm" data-act="ss-score-game" data-id="${id}">${results.length?'Edit result':'Score'}</button>`:''}</div>
     <p class="trip-muted">${esc(eventNotes[g.id]||g.note||"Rank teams by finish.")}</p>
+    ${tvGames.some(([key])=>key===g.id)?`<div class="trip-actions">${tvAction("open",g.id==="ss-tv-quiz"?"Start TV quiz":"TV rules",g.id)}${launchLink(tvGames.find(([key])=>key===g.id))}</div>`:""}
     ${results.length?`<p class="match-results">${results.map(s=>esc(teams.find(t=>t.id===s.teamId)?.name||"Team")+" +"+s.value).join(" · ")}</p>`:''}
     ${editing?matchEditor(ev,g,results):''}
     ${admin&&!results.length&&!editing?`<button class="linkbtn" data-act="ss-delete-game" data-id="${id}">Remove game</button>`:''}
@@ -3115,6 +3263,9 @@ function viewTripGames(ev){
   const played=games.filter(g=>scores.some(s=>s.gameId===g.id)).length;
   return `<section class="trip-section">
     ${tripPanelHeading('Competition',played+' of '+games.length+' scored')}
+    ${games.some(g=>tvGames.some(([id])=>g.id===id))?`<div class="tv-invite"><div><h3>Play on the TV</h3>
+    <p class="trip-muted">Connect the laptop. Give each team a pen and paper. No phones needed.</p></div>
+    ${tvAction("home","TV mode","",true)}</div>`:""}
     <div class="trip-section">${tripPanelHeading('Standings',teams.length+(teams.length===1?' team':' teams'))}
       ${ranked.map(t=>teamPanel(ev,t)).join('')||`<article class="trip-card"><h3>Teams to be decided</h3>
       <p class="trip-muted">Thursday idea · Play a warm-up game. The last four finishers become captains and take turns picking teams. No points for this round.</p></article>`}
@@ -3134,7 +3285,7 @@ function viewTripGames(ev){
       <p class="trip-muted">All games are optional. Alcohol is never required or scored.</p></section>
     <section class="trip-section">${tripPanelHeading("Games",games.length+" events")}
       ${admin&&teams.length<2?'<p class="trip-muted ride-intro">Create at least two teams to start scoring.</p>':''}
-      ${games.map(g=>gamePanel(ev,g)).join('')}
+      ${gameGroups(ev,games)}
       ${admin?`<div class="trip-section">${state.ui.ssShowGame?gameForm:'<button class="btn block" data-act="ss-open-game">Add game</button>'}</div>`:''}
     </section></section>`;
 }
@@ -3333,6 +3484,7 @@ document.addEventListener("click",e=>{
   const a=el.dataset.act,id=el.dataset.id,ev=currentEvent();
   if(sharePlan&&a==="ss-refresh"){syncPlan(true);return;}
   if(!ev||!tripIsSilverstar(ev))return;
+  if(a.startsWith("ss-tv-")){showTv(a.slice("ss-tv-".length),id);return;}
   if(sharePlan&&a.startsWith("ss-food-"))groceryAction(ev,id,a.slice("ss-food-".length));
   else if(a==="ss-publish")publishPrevious(ev,id);
   else if(a==="ss-supply"){
@@ -3552,10 +3704,12 @@ if(CLOUD){
   if(feedback){
     state.events=state.events.filter(tripIsSilverstar);
     const existing=state.events.find(t=>t.id===SILVERSTAR_ID);
-    if(existing&&!existing.gameListVersion){
-      const extra=makeSilverstarEvent().games.find(g=>g.id==="ss-game-11");
-      if(!tripGames(existing).some(g=>g.id===extra.id||sameName(g.title,extra.title)))existing.games.push(extra);
-      existing.gameListVersion=2;saveDemoEvents();
+    if(existing&&!(existing.gameListVersion>=3)){
+      const additions=makeSilverstarEvent().games.slice(existing.gameListVersion?12:11);
+      for(const extra of additions){
+        if(!tripGames(existing).some(g=>g.id===extra.id||sameName(g.title,extra.title)))existing.games.push(extra);
+      }
+      existing.gameListVersion=3;saveDemoEvents();
     }
     window.addEventListener("storage",e=>{
       if(e.key!==EKEY || !e.newValue)return;

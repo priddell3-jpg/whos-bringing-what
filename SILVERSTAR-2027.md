@@ -8,6 +8,12 @@ Anyone with the link can see the trip, including packing lists, travel plans and
 
 Thursday through Sunday plans and village links are on Home. The Games tab shows the rules, each event and standings. No passengers, team memberships or captains are preselected.
 
+## TV games
+
+On the laptop, open Games → TV mode. Mirror the screen to the TV. Give each team one answer sheet. SilverStar pub quiz includes 15 questions and works once the page has loaded. Use the right arrow to reveal the answer and advance, and the left arrow to go back. External rounds open in a new tab and require an internet connection. Use the TV speakers for Bandle.
+
+Keep round tallies on paper. The organizer records finishing places in Games. The TV screen stays local to the laptop and does not interrupt other guests. All drinks are optional.
+
 ## Groceries
 
 Open More → Groceries to add an item and quantity. Anyone with the trip link can update the shopping list. Choose “I’ll buy it” or “From home”, then “Got it” once purchased or packed. Shared supplies stay in Bringing. The grocery form checks that list before adding an item. Keep personal dietary details in the cooking chat.
