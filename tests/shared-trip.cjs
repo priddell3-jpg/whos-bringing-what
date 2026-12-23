@@ -59,7 +59,7 @@ const plan=run('weekendPlan()');
 for(const detail of ['5–6 hours','after work','4 PM','10 AM','Quiet House','Ski day 1','Ski day 2','throughout the day','Brewer’s Pond','Tube Park','Snowshoeing','Village stroll','Options to be discussed'])assert.ok(plan.includes(detail),detail);
 assert.equal(plan.match(/après/g).length,2);
 assert.equal(plan.match(/Breakfast at the house/g).length,3);
-assert.equal(plan.match(/shop.skisilverstar.com\//g).length,2);
+assert.equal(plan.match(/shop\.skisilverstar\.com\/s\/lift-tickets\/tube-town\//g).length,2);
 assert.doesNotMatch(plan,/pizza|brunch|ski Sunday|Friday arrivals/i);
 
 async function concurrency(){

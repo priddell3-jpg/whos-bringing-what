@@ -2423,7 +2423,7 @@ function organizerPanel(){
   if(organizer)return '<section class="trip-section trip-card"><h3>Organizer access</h3><button class="btn quiet" data-act="host-out">Sign out of organizer tools</button></section>';
   if(!state.ui.hostForm)return '<button class="share-ghost" data-act="host-open">Organizer sign-in</button>';
   if(feedback)return `<section class="trip-card trip-form organizer"><h3>Organizer tools</h3>
-    <p class="trip-muted">Choose your organizer file. It authenticates changes to the shared plan with this site.</p>
+    <p class="trip-muted">Select your private file to authorize team and score changes on this site.</p>
     <label class="fld" for="organizer-file">Organizer file</label><input id="organizer-file" type="file" style="max-width:100%">
     <button type="button" class="btn quiet" data-act="host-close">Cancel</button></section>`;
   return `<form class="trip-card trip-form organizer" data-form="host-login"><h3>Organizer sign-in</h3><p class="trip-muted">Use the account authorized to manage rides, bedrooms and house points.</p>
@@ -2583,7 +2583,7 @@ function weekendPlan(){
       'Check out by <strong>10 AM</strong> and drive home.'
     ],'']
   ];
-  const shop="https://shop.skisilverstar.com/";
+  const shop="https://shop.skisilverstar.com/s/lift-tickets/tube-town/";
   const activities=[
     ['Outdoor skating on Brewer’s Pond',shop,'Skating tickets'],
     ['Tube Park',shop,'Tubing tickets'],
@@ -2704,7 +2704,7 @@ function viewTripCars(ev){
     '<p class="trip-muted ride-intro">Anyone can update passengers. To move someone, add them to the new car. Check with them first if they already have plans.</p>'+
     (sharePlan?planNotice():feedback?'<p class="trip-note ride-intro">Preview · Edits stay on this device. Message Pat to confirm your plans.</p>':'')+
     '<div class="trip-list">'+(cards||'<p class="empty">No cars yet.</p>')+'</div>'+
-    (tripHost()||!hasRide(ev,state.me)?'<div class="trip-section">'+(state.ui.ssCarEdit==="new"?tripVehicleForm(null):
+    (tripHost()||(!hasRide(ev,state.me)&&(!sharePlan||competitionRoster(ev).some(n=>sameName(n,state.me))))?'<div class="trip-section">' +(state.ui.ssCarEdit==="new"?tripVehicleForm(null):
       '<button class="btn primary block" data-act="ss-new-car">Add car</button>')+'</div>':'')+'</section>';
 }
 function tripSaveCar(id){
@@ -2959,7 +2959,7 @@ function teamPanel(ev,t){
   return `<article class="trip-card"><div class="match-row">
     <div><h3>${esc(t.name)}</h3><p class="trip-muted">${t.captain?"Captain · "+esc(t.captain):"Captain TBD"}${t.theme?' · '+esc(t.theme):''}</p></div>
     <div class="trip-score">${points} <small>pts</small></div></div>
-    ${people.length?`<p class="trip-muted">${people.length} players · ${people.map(esc).join(", ")}</p>`:''}
+    ${people.length?`<p class="trip-muted">${people.length} ${people.length===1?"player":"players"} · ${people.map(esc).join(", ")}</p>`:''}
     ${admin?`<div class="trip-actions"><button class="btn sm" data-act="ss-edit-team" data-id="${id}">Edit team</button>
     ${!tripScores(ev).some(x=>x.teamId===t.id)?`<button class="btn sm quiet" data-act="ss-delete-team" data-id="${id}">Remove</button>`:''}</div>`:''}</article>`;
 }
@@ -2999,7 +2999,7 @@ function viewTripGames(ev){
   const played=games.filter(g=>scores.some(s=>s.gameId===g.id)).length;
   return `<section class="trip-section">
     ${tripPanelHeading('Competition',played+' of '+games.length+' scored')}${planNotice()}
-    <div class="trip-section">${tripPanelHeading('Standings',teams.length+' teams')}
+    <div class="trip-section">${tripPanelHeading('Standings',teams.length+(teams.length===1?' team':' teams'))}
       ${ranked.map(t=>teamPanel(ev,t)).join('')||`<article class="trip-card"><h3>Teams to be decided</h3>
       <p class="trip-muted">Thursday idea · Play a warm-up game. The last four finishers become captains and take turns picking teams. No points for this round.</p></article>`}
       ${admin?`<div class="trip-actions">
