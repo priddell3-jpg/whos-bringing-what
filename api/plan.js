@@ -1,4 +1,4 @@
-const {get,put,BlobPreconditionFailedError}=require('@vercel/blob');
+const {get,head,put,BlobPreconditionFailedError}=require('@vercel/blob');
 const {randomUUID,createHash,timingSafeEqual}=require('node:crypto');
 const {gunzipSync}=require('node:zlib');
 const name='silverstar-2027/plan.json';
@@ -157,7 +157,7 @@ async function read(){
   const stored=file?await new Response(file.stream).json():{};
   const plan={version:'start',cars:startingCars(),competition:null,rooms:roster(),items:[],gearRequests:[],
     attendees:[],travel:{},tasks:[],ideas:[],expenses:[],...stored};
-  return {plan,etag:file?.blob.etag};
+  return {plan};
 }
 module.exports=async function handler(req,res){
   res.setHeader('Cache-Control','private, no-store');
@@ -174,15 +174,20 @@ module.exports=async function handler(req,res){
       return reject(400,'Invalid update.');
     const admin=isHost(req);
     if(['competition','rooms'].includes(body.area)&&!admin)return reject(403,'Organizer access required.');
-    const {plan,etag}=await read();
+    if(!text(body.version))return reject(400,'Missing trip version.');
+    // Read the storage API's version before reading the body. The delivery
+    // response's HTTP ETag can differ from the one expected by conditional PUT.
+    const etag=body.version==='start'?null:(await head(name,options)).etag;
+    const {plan}=await read();
     if(body.version!==plan.version)return res.status(409).json(plan);
+    if(plan.version!=='start'&&!etag)throw Error('Missing write precondition');
     let valid=false;
     try{valid=validSection(body,plan,admin);}catch{}
     if(!valid)return reject(422,'Check the trip roster, seats and entries.');
     const next={...plan,version:randomUUID(),[body.area]:body.data};
     try{
       await put(name,JSON.stringify(next),{...options,contentType:'application/json',addRandomSuffix:false,
-        ...(etag?{ifMatch:etag}:{allowOverwrite:false})});
+        ...(etag?{ifMatch:etag,allowOverwrite:true}:{allowOverwrite:false})});
     }catch(err){
       if(err instanceof BlobPreconditionFailedError||!etag){
         const fresh=await read();
@@ -192,7 +197,7 @@ module.exports=async function handler(req,res){
     }
     return res.status(200).json(next);
   }catch(error){
-    console.error('Plan storage failed',error.name);
+    console.error('Plan storage failed',error.constructor?.name||error.name);
     return reject(503,'Could not reach trip storage.');
   }
 };

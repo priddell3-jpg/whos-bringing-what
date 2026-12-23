@@ -14,12 +14,17 @@ let blob=null;
 class Race extends Error {}
 require.cache[require.resolve('@vercel/blob')]={loaded:true,exports:{
  BlobPreconditionFailedError:Race,
+ head:async(path,opts)=>{
+  assert.equal(opts.access,'private');assert.ok(blob);
+  return {etag:blob.version};
+ },
  get:async(path,opts)=>{
   assert.equal(opts.access,'private');assert.equal(opts.useCache,false);
-  return blob?{stream:new Response(JSON.stringify(blob)).body,blob:{etag:blob.version}}:null;
+  return blob?{stream:new Response(JSON.stringify(blob)).body,blob:{etag:'W/"'+blob.version+'-gzip"'}}:null;
  },
  put:async(path,body,opts)=>{
   if(blob&&opts.ifMatch!==blob.version)throw new Race();
+  if(blob)assert.equal(opts.allowOverwrite,true);
   assert.ok(blob||opts.allowOverwrite===false);blob=JSON.parse(body);
  }}};
 const handler=require('../api/plan.js');
