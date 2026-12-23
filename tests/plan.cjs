@@ -11,27 +11,35 @@ Object.assign(process.env,{VERCEL_ENV:'preview',VERCEL_GIT_COMMIT_REF:'feature/s
  SSPLAN_STORE_ID:'mock',SILVERSTAR_FEEDBACK_ROOMS:JSON.stringify(rooms),
  SILVERSTAR_FEEDBACK_HTML:gzipSync(page).toString('base64')});
 let blob=null;
+const packs=new Map();
 class Race extends Error {}
 require.cache[require.resolve('@vercel/blob')]={loaded:true,exports:{
  BlobPreconditionFailedError:Race,
  head:async(path,opts)=>{
+  if(path.includes('/private/'))return {etag:packs.get(path).version};
   assert.equal(opts.access,'private');assert.ok(blob);
   return {etag:blob.version};
  },
  get:async(path,opts)=>{
   assert.equal(opts.access,'private');assert.equal(opts.useCache,false);
+  if(path.includes('/private/'))return packs.has(path)?{stream:new Response(JSON.stringify(packs.get(path))).body}:null;
   return blob?{stream:new Response(JSON.stringify(blob)).body,blob:{etag:'W/"'+blob.version+'-gzip"'}}:null;
  },
  put:async(path,body,opts)=>{
+  if(path.includes('/private/')){
+    assert.equal(opts.access,'private');
+    if(packs.has(path)&&opts.ifMatch!==packs.get(path).version)throw new Race();
+    packs.set(path,JSON.parse(body));return;
+  }
   if(blob&&opts.ifMatch!==blob.version)throw new Race();
   if(blob)assert.equal(opts.allowOverwrite,true);
   assert.ok(blob||opts.allowOverwrite===false);blob=JSON.parse(body);
  }}};
 const handler=require('../api/plan.js');
 async function fetch(url,opts={}){
- assert.equal(url,'/api/plan');
+ assert.ok(['/api/plan','/api/plan?packing=1'].includes(url));
  let status=200,data;
- const req={method:opts.method||'GET',headers:{'content-type':'application/json',authorization:opts.headers?.Authorization},body:opts.body&&JSON.parse(opts.body)};
+ const req={query:url.includes('?')?{packing:'1'}:{},method:opts.method||'GET',headers:{'x-trip-pack':opts.headers?.['X-Trip-Pack'],'content-type':'application/json',authorization:opts.headers?.Authorization},body:opts.body&&JSON.parse(opts.body)};
  await handler(req,{status(n){status=n;return this},setHeader(){},json(d){data=structuredClone(d)}});
  return {status,ok:status===200,json:async()=>data};
 }
@@ -127,14 +135,46 @@ async function sharedSections(a,b){
  await Promise.all([a.flush(),b.flush()]);
  assert.equal(blob.items.find(r=>r.id===id).comments.length,2);
  assert.equal((await post('items',blob.items.filter(r=>r.by!=='Bea'))).status,422);
- b.fill('it-title','Goggles');b.run("setAddMode('packing');addItem('need')");
+ const myList=s=>s.run('myPacking(currentEvent())');
+ assert.match(myList(b),/Tea/);assert.doesNotMatch(myList(a),/Tea/);
+ a.run('claim('+JSON.stringify(id)+')');await a.flush();await b.refresh();
+ assert.match(myList(a),/Breakfast supplies/);assert.doesNotMatch(myList(b),/Breakfast supplies/);
+ a.run('cancelClaim('+JSON.stringify(id)+')');await a.flush();await b.refresh();
+ assert.doesNotMatch(myList(a),/Breakfast supplies/);
+ b.fill('it-title','Goggles');b.fill('it-note','Secret test note');await b.run("setAddMode('packing');addItem('need')");
  b.fill('gear-title','Gloves');b.submit('borrow-gear');
  await b.flush();await a.refresh();
- assert.match(a.app.innerHTML,/Goggles/);assert.match(a.app.innerHTML,/Gloves/);
+ assert.match(myList(b),/Goggles/);assert.match(myList(b),/Secret test note/);
+ assert.doesNotMatch(a.app.innerHTML,/Goggles|Secret test note/);assert.match(a.app.innerHTML,/Gloves/);
+ assert.doesNotMatch(JSON.stringify(blob),/Goggles|Secret test note/);
+ assert.doesNotMatch(JSON.stringify(await (await fetch('/api/plan')).json()),/Goggles|Secret test note/);
+ assert.equal((await fetch('/api/plan?packing=1')).status,403);
+ assert.equal((await post('items',[...blob.items,{id:'leak',personal:true,by:'Pat',owner:'Pat',broughtBy:null,title:'Private',note:''}])).status,422);
+ const other=session('Bea');await other.refresh();other.run("setTab('bringing')");
+ assert.doesNotMatch(myList(other),/Goggles/);
+ other.fill('pack-code',b.run('packKey(state.me)'));await other.run('pairPacking()');
+ assert.match(myList(other),/Goggles/);
+ await other.run("editPacking({id:'one',title:'Boots',note:''})");
+ await b.run('syncPack()');assert.match(myList(b),/Boots/);
+ await b.run("editPacking({id:'one'},true)");await other.run('syncPack()');
+ assert.doesNotMatch(myList(other),/Boots/);
+ other.run("changeName();submitName('Pat');setTab('bringing')");await other.refresh();
+ assert.doesNotMatch(other.app.innerHTML,/Goggles|Secret test note/);
  const gear=blob.gearRequests[0].id;
  a.fill('cm-gear-'+gear,'I have a spare pair');a.submit('comment',gear,'gear');await a.flush();await b.refresh();
  assert.match(b.app.innerHTML,/I have a spare pair/);
+ assert.doesNotMatch(myList(a),/Gloves/);
+ a.click('gear-lend',gear);await a.flush();await b.refresh();
+ assert.equal(blob.gearRequests[0].lender,'Pat');assert.match(myList(a),/Gloves/);
+ assert.match(b.app.innerHTML,/Covered by Pat/);assert.doesNotMatch(myList(b),/Gloves/);
+ assert.equal((await fetch('/api/plan',{method:'POST',body:JSON.stringify({actor:'Cory',area:'gearRequests',version:blob.version,data:[{...blob.gearRequests[0],lender:'Cory'}]})})).status,422);
+ a.click('gear-release',gear);await a.flush();await b.refresh();
+ assert.doesNotMatch(myList(a),/Gloves/);assert.equal(blob.gearRequests[0].sorted,false);
+ a.click('gear-lend',gear);await a.flush();await b.refresh();
+ b.click('gear-sort',gear);await b.flush();await a.refresh();
+ assert.doesNotMatch(myList(a),/Gloves/);assert.equal(blob.gearRequests[0].lender,undefined);
  b.click('gear-sort',gear);await b.flush();assert.equal(blob.gearRequests[0].sorted,true);
+ console.log('PASS: isolated private items, same-name device, optional pairing, claimed supplies, lending, withdrawal and reopening.');
  a.run("rsvpIn()");b.run("rsvpIn()");
  await Promise.all([a.flush(),b.flush()]);assert.equal(blob.attendees.length,2);
  assert.equal((await post('attendees',[])).status,422);
@@ -307,7 +347,37 @@ async function testCarAccess(){
  blob=null;
  console.log('PASS: driver edits, passenger-only guest changes, organizer override, shared updates.');
 }
+async function testCosts(){
+ const s=session('Pat');await s.refresh();s.run("setTab('costs');toggleExp(true)");
+ assert.match(s.app.innerHTML,/Everyone \(9\)/);
+ const people=Array.from({length:22},(_,i)=>'Guest'+i);
+ const all={amount:100,paidBy:people[0],splitBetween:people};
+ const subset={amount:9.99,paidBy:people[1],splitBetween:[people[2],people[3]]};
+ function check(expenses){
+   const result=JSON.parse(s.run('JSON.stringify(settleUp({expenses:'+JSON.stringify(expenses)+'}))'));
+   const transfers=JSON.parse(s.run('JSON.stringify(settlePlan('+JSON.stringify(result.rows)+'))'));
+   const net=new Map(result.rows.map(r=>[r.name,Math.round(r.bal*100)]));
+   for(const t of transfers){
+     net.set(t.from,net.get(t.from)+Math.round(t.amt*100));
+     net.set(t.to,net.get(t.to)-Math.round(t.amt*100));
+   }
+   assert.ok([...net.values()].every(n=>n===0));
+   return result;
+ }
+ const full=check([all]);
+ assert.equal(full.rows.length,22);
+ assert.equal(full.rows.reduce((a,r)=>a+Math.round(r.owed*100),0),10000);
+ assert.equal(full.rows.filter(r=>r.owed===4.55).length,12);
+ const small=check([subset]);assert.equal(small.rows.length,3);
+ assert.equal(small.rows.find(r=>r.name===people[1]).owed,0);
+ assert.equal(small.rows.find(r=>r.name===people[2]).owed,5);
+ assert.equal(small.rows.find(r=>r.name===people[3]).owed,4.99);
+ check([all,subset]);check([{...all,amount:0.01}]);
+ assert.deepEqual(check([all,{...subset,settled:true}]).rows,full.rows);
+ console.log('PASS: full roster without RSVP, 22-way cents, excluded payer, subsets, net repayments and settlement.');
+}
 async function test(){
+ await testCosts();
  await testCarAccess();
  const a=session('Pat'),b=session('Bea');
  await Promise.all([a.refresh(),b.refresh()]);

@@ -45,3 +45,11 @@ The build uses the branch-scoped SILVERSTAR_FEEDBACK_ROOMS roster and obtains th
 ## Checks
 
 Use Node 24, npm ci, node tests/shared-trip.cjs and node tests/plan.cjs. Tests use simulated sessions, temporary keys and an in-memory store. Generate the isolated browser layout fixtures with node tests/theme-review.cjs followed by an output directory.
+
+## Bringing and shared costs
+
+Needed, Covered and Borrow gear are group lists. What to pack is a personal reference. Claims, offers made through “I’ll lend this”, and groceries offered from home appear on the responsible person's packing list. A comment alone never assigns a lender.
+
+Personal entries use a separate private Blob per browser key. The key is stored under the selected name in that browser, so keep personal devices private. Use My packing list → Use another device to pair a second device before adding personal items there. Anyone with the code can read the list. The trip link and first name alone do not grant access on a fresh device.
+
+Shared costs uses the full trip roster. The checked people share the cost equally, with spare pennies assigned in saved order. The payer can be excluded. The group sees the expense and net balances. Mark a whole bill settled only when all shares are repaid.

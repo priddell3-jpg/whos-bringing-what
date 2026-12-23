@@ -509,6 +509,20 @@
   .route+.route,.day-row+.day-row{border-top:1px solid var(--edge)}
   .route:hover{background:#263d49}.route-icon{width:36px;height:36px;display:grid;place-items:center;color:var(--mint);background:#29434c;border-radius:11px}
   .route strong,.route small{display:block}.route small{color:var(--mist);font-size:13px;margin-top:3px}.arrow{color:var(--mint);font-size:23px}
+  .cost-feature{margin-bottom:14px;border-color:#537f80}
+  .cost-feature .route{background:linear-gradient(110deg,#214448,#1b3341);padding-block:16px}
+  .cost-feature .route-icon{color:var(--on-mint);background:var(--mint)}
+  .cost-feature strong{font-size:18px}
+  .split-actions{display:flex;gap:8px;margin:10px 0}
+  .split-actions button{flex:1}
+  #ex-split{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,128px),1fr));gap:7px}
+  #ex-split .cbx{min-width:0;min-height:48px;border-radius:12px;padding:7px 9px;display:grid;grid-template-columns:auto minmax(0,1fr);gap:0 7px;font-size:15px;overflow-wrap:anywhere}
+  #ex-split input{grid-row:1 / span 2}
+  #ex-split small{font-size:13px;color:var(--mint)}
+  #ex-split small:empty{display:none}
+  #ex-preview{margin-top:12px;font-size:15px;color:var(--mint);font-weight:600}
+  #panel-costs .row>div{min-width:min(100%,122px)}
+  #panel-costs .row select{width:100%}
   .lodge{border-radius:19px;padding:21px;background:var(--surface);border:1px solid var(--edge);color:var(--snow)}
   .lodge .overline{color:var(--mint);margin-bottom:7px}
   .lodge p:not(.overline){color:var(--mist);margin-top:8px;font-size:15px;max-width:55ch}
@@ -672,6 +686,10 @@
   .pack-guide dd{color:var(--mist);margin:3px 0 13px}
   .pack-guide dd:last-child{margin-bottom:0}
   .supply-links{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:10px}
+  .pack-pair{padding:0 14px 10px}
+  .pack-pair label{margin-top:10px}
+  .pack-mine{margin:10px 0 0}
+  .gear-requests .hint{margin:6px 0}
   .supply-links .linkbtn{font-size:14px;color:var(--mint)}
   .prior-entry{white-space:pre-line;overflow-wrap:anywhere;font-size:15px;line-height:1.55;margin:0 0 10px}
   .plan-status{margin:-5px 0 7px;font-size:13px;color:var(--mint)}.plan-status button{color:inherit;min-height:36px}
@@ -890,6 +908,7 @@ function planNotice(){
     <button class="linkbtn" data-act="ss-refresh" ${pendingWrites?'disabled':''}>Refresh</button></div>`;
 }
 async function syncPlan(force=false){
+  if(force||Date.now()-lastPlanRead>=5000)syncPack();
   if(!sharePlan||pendingWrites||(!force&&Date.now()-lastPlanRead<5000))return;
   lastPlanRead=Date.now();
   const serial=++nextRead;
@@ -1242,44 +1261,78 @@ function travelPeople(ev){
    ============================================================ */
 /* Each UNSETTLED expense is divided equally among its splitBetween people only.
    Settled expenses still count toward "spent" but are left out of the balances. */
+// Allocate whole cents in the saved selection order. All devices use the same
+// remainder recipients, even if the roster or the user's locale changes later.
+function splitCents(amount,people){
+  if(!people.length)return [];
+  const cents=Math.round(Number(amount)*100);
+  const base=Math.floor(cents/people.length),extra=cents%people.length;
+  return people.map((name,i)=>({name,cents:base+(i<extra?1:0)}));
+}
 function settleUp(ev){
-  const exps = expensesOf(ev);
-  const paid = Object.create(null), owed = Object.create(null);
-  let total = 0, settledTotal = 0;
-  exps.forEach(x => {
-    if(!x) return;
-    const amt = Number(x.amount) || 0;
-    total += amt;
-    if(x.settled){ settledTotal += amt; return; }
-    if(x.paidBy) paid[x.paidBy] = (paid[x.paidBy]||0) + amt;
-    const split = (x.splitBetween||[]).filter(Boolean);
-    if(split.length){
-      const share = amt / split.length;
-      split.forEach(n => { owed[n] = (owed[n]||0) + share; });
+  const exps=expensesOf(ev);
+  const paid=new Map(),owed=new Map();
+  let total=0,settledTotal=0;
+  for(const x of exps){
+    if(!x)continue;
+    const cents=Math.round((Number(x.amount)||0)*100);
+    total+=cents;
+    if(x.settled){settledTotal+=cents;continue;}
+    if(x.paidBy)paid.set(x.paidBy,(paid.get(x.paidBy)||0)+cents);
+    for(const part of splitCents(x.amount,(x.splitBetween||[]).filter(Boolean))){
+      owed.set(part.name,(owed.get(part.name)||0)+part.cents);
     }
-  });
-  const names = [...new Set([...Object.keys(paid), ...Object.keys(owed)])];
-  const rows = names.map(n => { const p = paid[n]||0, o = owed[n]||0; return {name:n, paid:p, owed:o, bal:p-o}; })
-                    .sort((a,b) => b.bal - a.bal);
-  return {total, settledTotal, rows, count:exps.length};
+  }
+  const rows=[...new Set([...paid.keys(),...owed.keys()])].map(name=>{
+    const p=paid.get(name)||0,o=owed.get(name)||0;
+    return {name,paid:p/100,owed:o/100,bal:(p-o)/100};
+  }).sort((a,b)=>b.bal-a.bal);
+  return {total:total/100,settledTotal:settledTotal/100,rows,count:exps.length};
 }
 
-/* Turn balances into "Nel pays Pat $100" instructions (greedy largest-first match). */
+// Net all open bills before suggesting repayments.
 function settlePlan(rows){
-  const debtors  = rows.filter(r => r.bal < -0.005).map(r => ({name:r.name, amt:-r.bal})).sort((a,b) => b.amt - a.amt);
-  const creditors= rows.filter(r => r.bal >  0.005).map(r => ({name:r.name, amt: r.bal})).sort((a,b) => b.amt - a.amt);
-  const out = [];
-  let i = 0, j = 0, guard = 0;
-  while(i < debtors.length && j < creditors.length && guard++ < 500){
-    const amt = Math.min(debtors[i].amt, creditors[j].amt);
-    if(amt >= 0.01) out.push({from:debtors[i].name, to:creditors[j].name, amt});
-    debtors[i].amt -= amt; creditors[j].amt -= amt;
-    if(debtors[i].amt < 0.01) i++;
-    if(creditors[j].amt < 0.01) j++;
+  const side=sign=>rows.filter(r=>sign*r.bal>0)
+    .map(r=>({name:r.name,cents:Math.round(sign*r.bal*100)})).sort((a,b)=>b.cents-a.cents);
+  const debtors=side(-1),creditors=side(1),out=[];
+  let i=0,j=0;
+  while(i<debtors.length&&j<creditors.length){
+    const d=debtors[i],c=creditors[j],cents=Math.min(d.cents,c.cents);
+    if(cents)out.push({from:d.name,to:c.name,amt:cents/100});
+    d.cents-=cents;c.cents-=cents;
+    if(!d.cents)i++;
+    if(!c.cents)j++;
   }
   return out;
 }
-
+function splitBoxes(){
+  return [...document.querySelectorAll("#ex-split input[type=checkbox]")];
+}
+function selectedPeople(){
+  return splitBoxes().filter(c=>c.checked).map(c=>c.dataset.name);
+}
+function refreshSplit(){
+  const summary=document.getElementById("ex-preview");
+  if(!summary)return;
+  const people=selectedPeople(),amount=Number(val("ex-amount"));
+  const shares=new Map(people.length&&Number.isFinite(amount)&&amount>=0.01?
+    splitCents(amount,people).map(p=>[p.name,money(p.cents/100)]):[]);
+  for(const c of splitBoxes()){
+    const share=document.getElementById(c.id+"-share");
+    if(share)share.textContent=shares.get(c.dataset.name)||"";
+  }
+  const unique=[...new Set(shares.values())];
+  summary.textContent=people.length?people.length+" selected"+
+    (unique.length===1?" · "+unique[0]+" each":unique.length?" · "+unique.reverse().join(" or ")+" each":""):
+    "Choose who shares this cost.";
+}
+function pickSplit(all){
+  for(const box of splitBoxes()){
+    box.checked=all;
+    box.closest(".cbx")?.classList.toggle("on",all);
+  }
+  refreshSplit();rememberDraft();
+}
 /* ============================================================
    Navigation + identity
    ============================================================ */
@@ -1299,7 +1352,10 @@ function setTab(t){
   state.ui.hostForm=false;
   state.ui.error = null;
   save(); render();
-  if(sharePlan)syncPlan();
+  if(sharePlan){
+    if(state.tab==="bringing"&&Date.now()-lastPlanRead<5000)syncPack();
+    syncPlan();
+  }
   const btn = document.getElementById("tab-" + state.tab);
   if(btn) btn.focus({preventScroll:true});
   window.scrollTo(0,0);
@@ -1325,7 +1381,7 @@ function confirmClashName(){
   announce("Continuing as " + state.me);
 }
 function cancelClashName(){ state.ui.nameClash = null; state.ui.error = null; render(); }
-function changeName(){ if(organizer && sb)sb.auth.signOut(); lockOrganizer(); clearTripDrafts(); state.tab="overview";state.ui.nameClash = null; state.ui.error = null; state.me = null; save(); render(); }
+function changeName(){ privatePack=null;packRead++;packError=false;if(organizer && sb)sb.auth.signOut(); lockOrganizer(); clearTripDrafts(); state.tab="overview";state.ui.nameClash = null; state.ui.error = null; state.me = null; save(); render(); }
 
 /* ============================================================
    Events
@@ -1390,7 +1446,13 @@ function setGuests(d){
 /* ============================================================
    Items — group list + personal packing
    ============================================================ */
-function setAddMode(mode){ state.ui.addMode = mode === "packing" ? "packing" : "group"; state.ui.error = null; render(); }
+function setAddMode(mode){
+  const next=mode==="packing"?"packing":"group";
+  if(next===state.ui.addMode)return;
+  state.ui.addMode=next;state.ui.error=null;
+  // A personal draft must never carry over to the group form.
+  render({clear:["it-title","it-note"]});
+}
 function toggleAdd(open){
   state.ui.addOpen = open === undefined ? !state.ui.addOpen : !!open;
   state.ui.error = null;
@@ -1406,6 +1468,7 @@ function addItem(kind){
     render(); focusEl("it-title"); return;
   }
   const personal = state.ui.addMode === "packing";
+  if(sharePlan&&personal)return editPacking({id:uid(),title,note});
   if(sharePlan&&!personal&&ev.groceries?.some(r=>groceryKey(r.title)===groceryKey(title))){
     announce("Already in More → Groceries. Check the quantity there.");return;
   }
@@ -1502,13 +1565,12 @@ function addExpense(){
   const ev = currentEvent(); if(!ev) return;
   const title = val("ex-title");
   if(!title){ state.ui.error = "What was the expense for?"; render(); focusEl("ex-title"); return; }
-  const amount = parseFloat(val("ex-amount"));
-  if(isNaN(amount) || amount <= 0){ state.ui.error = "Enter an amount greater than zero."; render(); focusEl("ex-amount"); return; }
+  const amount = Number(val("ex-amount"));
+  if(!Number.isFinite(amount)||amount<0.01||amount>=1e7||Math.round(amount*100)/100!==amount){ state.ui.error = "Enter a positive amount with up to two decimal places."; render(); focusEl("ex-amount"); return; }
   const sel = document.getElementById("ex-paidby");
-  const paidBy = sel && sel.value ? sel.value : state.me;
+  const paidBy = sel ? sel.value : state.me;
   if(!paidBy){ state.ui.error = "Choose who paid."; render(); return; }
-  const splitBetween = [...document.querySelectorAll("#ex-split input[type=checkbox]")]
-    .filter(c => c.checked).map(c => c.dataset.name);
+  const splitBetween = selectedPeople();
   if(!splitBetween.length){ state.ui.error = "Pick at least one person to split this between."; render(); return; }
   const settled = checked("ex-settled");
   const exp = { id:uid(), title, amount:Math.round(amount*100)/100, paidBy, splitBetween, settled };
@@ -1825,6 +1887,7 @@ function render(opts){
   document.title=state.view==="event" && state.currentId===SILVERSTAR_ID ? "SilverStar 2027 · Trip book" : "Who’s Bringing What · Trip book";
   document.body.classList.toggle("trip-mode",!!(state.me&&state.view==="event"&&tripIsSilverstar(currentEvent())));
   restoreForm(snap, opts && opts.clear);
+  if(state.ui.expOpen)refreshSplit();
   rememberDraft();
 }
 
@@ -1989,10 +2052,121 @@ function viewEvent(ev){
 }
 
 /* ---------- bringing tab ---------- */
+// Private packing is scoped to a browser-held random key, not the public trip name.
+// Only explicit device pairing copies access. Never include the key in a URL or form draft.
+const packSlot=me=>LKEY+":packing:"+me;
+let privatePack=null,packRead=0,packBusy=false,packError=false;
+function packKey(me,create=false){
+  if(!sharePlan||!me)return "";
+  let key=localStorage.getItem(packSlot(me));
+  if(!key&&create){
+    key=Array.from(crypto.getRandomValues(new Uint8Array(32)),n=>n.toString(16).padStart(2,"0")).join("");
+    localStorage.setItem(packSlot(me),key);
+  }
+  return key||"";
+}
+async function packRequest(key,body){
+  const response=await fetch("/api/plan?packing=1",{method:body?"POST":"GET",cache:"no-store",redirect:"error",
+    headers:{"Content-Type":"application/json","X-Trip-Pack":key},signal:AbortSignal.timeout(12000),
+    ...(body?{body:JSON.stringify(body)}:{})});
+  if(!response.ok&&response.status!==409)throw Error("pack");
+  const list=await response.json();
+  if(!Array.isArray(list.items)||list.cars||!list.version)throw Error("pack");
+  return {list,conflict:response.status===409};
+}
+async function syncPack(){
+  if(!sharePlan||state.tab!=="bringing"||!state.me||packBusy)return;
+  const me=state.me,serial=++packRead;
+  try{
+    const key=packKey(me);
+    if(!key)return;
+    const {list}=await packRequest(key);
+    if(serial!==packRead||me!==state.me||packBusy)return;
+    if(list.owner&&list.owner!==me)throw Error("owner");
+    const changed=packError||privatePack?.version!==list.version||privatePack?.owner!==me;
+    privatePack={...list,owner:me};packError=false;
+    if(changed)backgroundRender();
+  }catch{if(serial===packRead&&me===state.me){packError=true;backgroundRender();}}
+}
+async function editPacking(item,remove=false){
+  if(packBusy||!state.me||!sharePlan)return;
+  const me=state.me;
+  packBusy=true;packRead++;
+  try{
+    const key=packKey(me,true);
+    let list=privatePack?.owner===me?privatePack:{version:"start",items:[]};
+    for(let i=0;i<4;i++){
+      const items=list.items.filter(x=>x.id!==item.id);
+      if(!remove)items.push(item);
+      const result=await packRequest(key,{version:list.version,owner:me,items});
+      list=result.list;
+      if(list.owner!==me)throw Error("owner");
+      if(result.conflict)continue;
+      if(state.me!==me)return;
+      privatePack=list;packError=false;
+      const clear=!remove&&state.tab==="bringing"&&state.ui.addMode==="packing"&&val("it-title")===item.title&&val("it-note")===item.note;
+      render({clear:clear?["it-title","it-note"]:[]});
+      announce(remove?"Removed from your list":"Added to your packing list");
+      return;
+    }
+    throw Error("conflict");
+  }catch{announce("Couldn't save your packing list. Please retry.");}
+  finally{packBusy=false;}
+}
+async function pairPacking(){
+  const me=state.me,key=val("pack-code");
+  if(!sharePlan||!me||packBusy)return;
+  if(!/^[a-f0-9]{64}$/.test(key)){announce("Paste your packing code.");return;}
+  try{
+    const {list}=await packRequest(key);
+    if(list.owner!==me||me!==state.me||packBusy||packKey(me))throw Error();
+    localStorage.setItem(packSlot(me),key);
+    packRead++;privatePack=list;packError=false;render();announce("Packing list linked");
+  }catch{announce("Check your first name and packing code.");}
+}
+function myPacking(ev){
+  const mine=privatePack?.owner===state.me?privatePack.items:[];
+  const covered=itemsOf(ev).filter(x=>!x.personal&&x.broughtBy===state.me);
+  const loans=(ev.gearRequests||[]).filter(r=>r.lender===state.me);
+  const home=(ev.groceries||[]).filter(r=>r.who===state.me&&r.source==="home"&&!r.done);
+  const rows=[
+    ...mine.map(x=>[x.title,x.note||"Personal",x.id]),
+    ...covered.map(x=>[x.title,"For the group"]),
+    ...loans.map(r=>[r.title,"Lending to "+r.by]),
+    ...home.map(r=>[r.title,["Groceries from home",r.qty].filter(Boolean).join(" · ")])
+  ];
+  let linked=false;try{linked=!!packKey(state.me);}catch{}
+  return `<section class="section" aria-labelledby="pack-h">
+    <div class="section-head"><h2 id="pack-h" tabindex="-1">My packing list</h2><span class="count">${rows.length}</span></div>
+    <p class="hint">Your own items are private. Group claims and gear you’re lending appear here too.</p>
+    ${packError?'<p role="alert">Couldn’t load personal items. <button class="linkbtn" data-act="pack-retry">Retry</button></p>':""}
+    ${rows.length?`<ul class="flat pack-mine">${rows.map(([title,note,id])=>`<li><div class="irow"><div class="body"><p class="t">${esc(title)}</p><p class="n">${esc(note)}</p></div>
+      ${id?`<button class="iconbtn" data-act="pack-remove" data-id="${esc(id)}" aria-label="Remove ${esc(title)} from my packing list">×</button>`:""}</div></li>`).join("")}</ul>`:""}
+    <button class="linkbtn" data-act="pack-new">Add a personal item</button>
+    <details id="pack-devices" class="supply-group"><summary>Use another device</summary>
+      <div class="pack-pair">${linked?`<p class="hint">On the other device, use the same name and paste your private code here. Anyone with this code can access your list.</p>
+      <button class="linkbtn" data-act="pack-copy">Copy private code</button>`:`<p class="hint">Already started a list? Link it before adding personal items on this device.</p>
+      <form data-form="pack-pair"><label class="fld" for="pack-code">Private packing code</label>
+      <input type="password" id="pack-code" autocomplete="off" maxlength="64">
+      <button class="linkbtn" type="submit">Link my list</button></form>`}</div>
+    </details></section>`;
+}
+function lendGear(id,release=false){
+  const me=state.me;
+  mutateSection("gearRequests",e=>{
+    const r=e.gearRequests.find(r=>r.id===id);
+    if(!r||sameName(me,r.by))return;
+    if(release&&r.lender===me){delete r.lender;r.sorted=false;}
+    if(!release&&!r.lender&&!r.sorted){r.lender=me;r.sorted=true;}
+  });
+}
 function gearNeeded(ev){
-  const cards=(ev.gearRequests||[]).map(req=>`<article class="card"><h3>${esc(req.title)}</h3><p class="hint">${esc(req.by)} · ${req.sorted?'Sorted':'Needed'}</p>
+  const cards=(ev.gearRequests||[]).map(req=>`<article class="card"><h3>${esc(req.title)}</h3><p class="hint">${esc(req.by)} · ${req.lender?'Covered by '+esc(req.lender):req.sorted?'Sorted':'Needed'}</p>
+    ${!req.sorted&&!sameName(req.by,state.me)?`<button class="btn sm" data-act="gear-lend" data-id="${esc(req.id)}">I’ll lend this</button>`:""}
+    ${req.lender===state.me?`<button class="linkbtn" data-act="gear-release" data-id="${esc(req.id)}">Withdraw offer</button>`:""}
     ${threadHtml("gear",req)}${req.by===state.me?`<button class="linkbtn" data-act="gear-sort" data-id="${esc(req.id)}">${req.sorted?'Reopen':'Mark sorted'}</button>`:''}</article>`).join("");
   return `<section class="trip-section gear-requests"><h2 id="gear-h" tabindex="-1">Borrow gear</h2>
+    <p class="trip-muted">Requests and replies go to the group. Tap “I’ll lend this” to put the item on your packing list.</p>
     <form class="trip-inline" data-form="borrow-gear"><label class="sr-only" for="gear-title">Gear you need</label><input id="gear-title" required maxlength="160" placeholder="e.g. Medium ski jacket"><button class="btn" type="submit">Request</button></form>${cards}</section>`;
 }
 function rsvpCard(ev){
@@ -2066,8 +2240,8 @@ function viewBringing(ev){
   const {need, got} = statCounts(ev);
   const needed  = items.filter(i => i && !i.personal && !i.broughtBy);
   const covered = items.filter(i => i && !i.personal && i.broughtBy);
-  const personal = items.filter(i => i && i.personal);
   const silver=tripIsSilverstar(ev);
+  const personal = items.filter(i => i && i.personal && (!silver || i.owner===state.me));
 
   /* Still needed */
   const renderList = rows => '<ul class="need-list">' + rows.map(it =>
@@ -2097,7 +2271,7 @@ function viewBringing(ev){
         "</div>" + threadHtml("item", it) + "</li>").join("") + "</ul>"
     : '<p class="empty">No items claimed yet.</p>';
 
-  /* Packing lists — yours first, everyone can look, only owners can edit */
+  // Legacy events have inline packing records.
   const owners = [...new Set(personal.map(i => i.owner).filter(Boolean))];
   owners.sort((a,b) => (a === state.me ? -1 : 0) - (b === state.me ? -1 : 0));
   const packList = personal.length
@@ -2127,7 +2301,7 @@ function viewBringing(ev){
           '<button type="button" class="seg-btn" aria-pressed="' + packing + '" data-act="add-mode" data-mode="packing">My packing list</button>' +
         "</div>" +
         '<p class="hint" style="margin-top:8px">' + (packing
-          ? "Everyone can view your list." : "Request an item or bring it yourself.") + "</p>" +
+          ? (sharePlan?"Only your linked devices can see personal items.":"Everyone can view your list.") : "Request an item or bring it yourself.") + "</p>" +
         '<form data-form="add-item" novalidate>' +
           '<div class="field" style="margin-top:14px">' +
             '<label class="fld" for="it-title">Item</label>' +
@@ -2149,8 +2323,9 @@ function viewBringing(ev){
       "</div>"
     : '<button type="button" class="btn primary block" data-act="toggle-add" data-open="1" style="margin-top:8px">Add item</button>';
 
-  const quickLinks=silver&&sharePlan?`<p class="trip-muted">Tap “I’ll bring this” to claim something for the group.</p>
+  const quickLinks=silver&&sharePlan?`<p class="trip-muted">Needed and Covered are shared with the group. Claim an item to add it to your packing list.</p>
     <div class="supply-links"><button class="linkbtn" data-act="ss-supply" data-id="got-h">Covered (${got})</button>
+    <button class="linkbtn" data-act="ss-supply" data-id="pack-h">My packing list</button>
     <button class="linkbtn" data-act="ss-supply" data-id="gear-h">Borrow gear</button>
     <button class="linkbtn" data-act="ss-supply" data-id="pack-guide">What to pack</button></div>`:"";
   return (silver ? quickLinks : '<div class="section">' + rsvpCard(ev) + '</div>') +
@@ -2163,11 +2338,11 @@ function viewBringing(ev){
       '<div class="section-head"><h2 id="got-h" tabindex="-1">Covered</h2><span class="count">' + got + "</span></div>" +
       coveredList +
     "</section>" + (silver&&sharePlan?packGuide():"") +
-    '<section class="section" aria-labelledby="pack-h">' +
+    (sharePlan ? myPacking(ev) : '<section class="section" aria-labelledby="pack-h">' +
       '<div class="section-head"><h2 id="pack-h">Packing lists</h2>' +
         '<span class="count">' + owners.length + (owners.length === 1 ? " person" : " people") + "</span></div>" +
       packList +
-    "</section>";
+    "</section>");
 }
 
 /* ---------- travel tab ---------- */
@@ -2471,7 +2646,7 @@ function viewCosts(ev){
         '<ul class="panel settle">' + plan.map(p =>
           "<li><span>" + esc(p.from) + esc(you(p.from)) + " pays " + esc(p.to) + esc(you(p.to)) + "</span>" +
           '<span class="amt">' + money(p.amt) + "</span></li>").join("") + "</ul>" +
-        '<p class="hint" style="margin:10px 2px 0">Mark expenses settled once paid back.</p>' +
+        '<p class="hint" style="margin:10px 2px 0">These payments combine open bills. Mark a bill settled only once everyone on it has paid up.</p>' +
       "</section>"
     : (su.count
         ? '<section class="section"><div class="section-head"><h2>Settle up</h2></div>' +
@@ -2481,6 +2656,7 @@ function viewCosts(ev){
   const list = exps.length
     ? '<ul class="exp-list">' + exps.map(x => {
         const split = (x.splitBetween || []).filter(Boolean);
+        const part=splitCents(x.amount,split).find(p=>p.name===state.me);
         const detail = split.length
           ? "Split between " + split.map(n => esc(n) + esc(you(n))).join(", ")
           : "No one selected to split with";
@@ -2488,6 +2664,7 @@ function viewCosts(ev){
         return '<li class="exp' + (x.settled ? " settled" : "") + '"><div class="irow"><div class="body">' +
             '<p class="t">' + esc(x.title) + (x.settled ? ' <span class="badge">Settled</span>' : "") + "</p>" +
             '<p class="n">Paid by ' + esc(x.paidBy) + esc(you(x.paidBy)) + "</p>" +
+            '<p class="n">'+(part?'Your share · '+money(part.cents/100):'You’re not included in this split')+'</p>'+
             '<p class="n">' + detail + "</p>" +
             (isPayer ? '<p style="margin-top:8px"><button type="button" class="linkbtn" data-act="toggle-settled" data-id="' +
                 esc(x.id) + '">' + (x.settled ? "Mark as unsettled" : "Mark as settled") + "</button></p>" : "") +
@@ -2499,8 +2676,8 @@ function viewCosts(ev){
       }).join("") + "</ul>"
     : '<p class="empty">No expenses yet.</p>';
 
-  /* You're always in the people list, whether or not you've RSVP'd. */
-  const people = [...new Set([state.me, ...attendeesOf(ev).map(a => a && a.name),
+  // SilverStar guests are preassigned. Optional RSVPs must not limit the split.
+  const people = sharePlan ? competitionRoster(ev) : [...new Set([state.me, ...attendeesOf(ev).map(a => a && a.name),
                               ...exps.map(x => x && x.paidBy)].filter(Boolean))];
   const addBlock = state.ui.expOpen
     ? '<form class="card" data-form="expense" novalidate style="margin-top:8px">' +
@@ -2513,16 +2690,20 @@ function viewCosts(ev){
           '<div><label class="fld" for="ex-amount">Amount</label>' +
             '<input type="number" id="ex-amount" inputmode="decimal" min="0" step="0.01" placeholder="0.00"></div>' +
           '<div><label class="fld" for="ex-paidby">Paid by</label><select id="ex-paidby">' +
+            (people.includes(state.me)?'':'<option value="">Choose payer</option>')+
             people.map(n => '<option value="' + esc(n) + '"' + (n === state.me ? " selected" : "") + ">" +
               esc(n) + esc(you(n)) + "</option>").join("") + "</select></div>" +
         "</div>" +
         '<div class="field"><span class="fld" id="ex-split-lbl">Split between</span>' +
+          '<p class="hint">Everyone can see the bill. Only checked people share the cost.</p>'+
+          '<div class="split-actions"><button type="button" class="btn sm" data-act="split-all">Everyone ('+people.length+')</button>'+
+          '<button type="button" class="btn sm" data-act="split-none">Clear all</button></div>'+
           '<div class="cbx-list" id="ex-split" role="group" aria-labelledby="ex-split-lbl">' +
             people.map(n => {
-              const id = "ex-split-" + slug(n);
+              const id = "ex-split-" + encodeURIComponent(n);
               return '<label class="cbx on" for="' + id + '"><input type="checkbox" id="' + id + '" data-name="' + esc(n) + '" checked>' +
-                esc(n) + esc(you(n)) + "</label>";
-            }).join("") + "</div></div>" +
+                '<span>'+esc(n)+esc(you(n))+'</span><small id="'+id+'-share"></small></label>';
+            }).join("") + '</div><p id="ex-preview" role="status"></p></div>' +
         '<div class="field">' +
           '<label class="cbx stack" for="ex-settled"><input type="checkbox" id="ex-settled">Already settled</label>' +
         "</div>" +
@@ -2534,13 +2715,12 @@ function viewCosts(ev){
       "</form>"
     : '<button type="button" class="btn primary block" data-act="toggle-exp" data-open="1" style="margin-top:8px">Add expense</button>';
 
-  return totals + balances + settle +
+  return totals + '<div class="section">' + addBlock + '</div>' + balances + settle +
     '<section class="section" aria-labelledby="exp-h">' +
       '<div class="section-head"><h2 id="exp-h">Expenses</h2>' +
         '<span class="count">' + exps.length + (exps.length === 1 ? " item" : " items") + "</span></div>" +
       list +
-    "</section>" +
-    '<div class="section">' + addBlock + "</div>";
+    "</section>";
 }
 
 
@@ -3350,7 +3530,7 @@ function previousEntries(ev){
         if(area==="items"){
           const bringing=sameName(row.broughtBy,me);
           data={id,title,note,by:me,broughtBy:bringing?me:null};
-          if(row.personal)Object.assign(data,{personal:true,owner:me,broughtBy:null});
+          if(row.personal)continue;
           description=row.personal?"Packing":bringing?"I’ll bring":"Needed";
         }else if(area==="gearRequests"){
           data={id,title,by:me,sorted:!!row.sorted};
@@ -3490,10 +3670,12 @@ function groceryAction(ev,id,action){
   });
 }
 function viewTripMore(ev){
-  return `<section class="trip-section"><div class="section-title"><h2>More</h2></div><div class="route-list">
+  return `<section class="trip-section"><div class="section-title"><h2>More</h2></div>
+    <div class="route-list cost-feature">${tripButton('costs','Shared costs','Split a bill with everyone or just a few people')}</div>
+    <div class="route-list">
     ${tripButton('rooms','Bedrooms')}${tripButton('travel','Travel plans')}
     ${sharePlan?tripButton('groceries','Groceries'):""}
-    ${tripButton('costs','Shared costs')}${tripButton('todo','Activities & tasks')}</div>
+    ${tripButton('todo','Activities & tasks')}</div>
     <section class="trip-section trip-card"><h3>${esc(state.me)}</h3><div class="trip-actions"><button class="btn" data-act="change-name">Change name</button><button class="btn" data-act="go-home">All events</button></div></section>
     ${tripHost()?tripButton("games","House games","Teams and scores"):""}${organizerPanel()}
     ${previousEntriesPanel(ev)}<footer class="photo-credit">Photo by <a href="https://commons.wikimedia.org/wiki/File:Silver_Star_Moountain_-_panoramio.jpg" target="_blank" rel="noopener noreferrer">Jack Borno</a> · <a href="https://creativecommons.org/licenses/by-sa/3.0/" target="_blank" rel="noopener noreferrer">CC BY-SA 3.0</a> · Cropped and resized.</footer></section>`;
@@ -3602,10 +3784,20 @@ document.addEventListener("click", e => {
   const open = el.dataset.open === "1";
 
   switch(act){
+    case "gear-lend": lendGear(id);break;
+    case "gear-release": lendGear(id,true);break;
+    case "pack-new": setAddMode("packing");toggleAdd(true);break;
+    case "pack-retry": syncPack();break;
+    case "pack-remove": editPacking({id},true);break;
+    case "pack-copy": {
+      const key=packKey(state.me);
+      if(key)copyToClipboard(key).then(ok=>announce(ok?"Private code copied":"Couldn’t copy the code"));
+      break;
+    }
     case "gear-sort": {
       const req=currentEvent()?.gearRequests?.find(x=>x.id===id);if(!req||req.by!==state.me)break;
-      const sorted=!req.sorted;
-      mutateSection("gearRequests",ev=>{const r=ev.gearRequests?.find(x=>x.id===id);if(r)r.sorted=sorted;});break;
+      const sorted=!req.sorted,lender=req.lender;
+      mutateSection("gearRequests",ev=>{const r=ev.gearRequests?.find(x=>x.id===id);if(r&&r.lender===lender){r.sorted=sorted;if(!sorted)delete r.lender;}});break;
     }
     case "task-toggle": {
       const task=currentEvent()?.tasks?.find(t=>t.id===id);if(!task)break;
@@ -3643,6 +3835,8 @@ document.addEventListener("click", e => {
     case "idea-toggle":      toggleInterest(id); break;
     case "remove-idea":      removeIdea(id); break;
     case "toggle-exp":       toggleExp(open); break;
+    case "split-all":        pickSplit(true); break;
+    case "split-none":       pickSplit(false); break;
     case "remove-expense":   removeExpense(id); break;
     case "toggle-settled":   toggleSettled(id); break;
   }
@@ -3653,6 +3847,7 @@ document.addEventListener("submit", e => {
   if(!form) return;
   e.preventDefault();
   switch(form.dataset.form){
+    case "pack-pair": pairPacking();break;
     case "borrow-gear": {
       const title=val("gear-title");if(!title || !tripIsSilverstar(currentEvent()))break;
       const req={id:uid(),title,by:state.me,sorted:false,comments:[]};
@@ -3676,12 +3871,14 @@ document.addEventListener("submit", e => {
 });
 
 /* keep the pill-style checkboxes in step with their state */
+document.addEventListener("input",e=>{if(e.target.id==="ex-amount")refreshSplit();});
 document.addEventListener("change", e => {
   const box = e.target;
   if(box.id==="organizer-file"){openOrganizerFile(box.files?.[0]);return;}
   if(box.type !== "checkbox") return;
   const label = box.closest(".cbx");
   if(label) label.classList.toggle("on", box.checked);
+  if(box.closest("#ex-split"))refreshSplit();
 });
 
 /* tablist keyboard support */

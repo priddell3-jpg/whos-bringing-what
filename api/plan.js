@@ -110,14 +110,18 @@ function validList(area,next,old,actor,admin){
     const fixed=keys=>!was||keys.every(k=>was[k]===r[k]);
     switch(area){
       case 'items':
-        return allowed(r,['id','by','title','note','personal','owner','broughtBy','comments'])&&
-          text(r.note,1200)&&fixed(['title','note','by','owner','personal'])&&(was||r.by===actor)&&
-          (r.personal===true?r.owner===r.by&&r.broughtBy===null:
-            r.personal===undefined&&r.owner===undefined&&Object.hasOwn(r,'broughtBy')&&
-            (was?.broughtBy===r.broughtBy||(!was?.broughtBy||was.broughtBy===actor)&&(r.broughtBy===actor||r.broughtBy===null)));
-      case 'gearRequests':
-        return allowed(r,['id','title','by','sorted','comments'])&&fixed(['title','by'])&&
-          typeof r.sorted==='boolean'&&(r.by===actor||was&&was.sorted===r.sorted);
+        return allowed(r,['id','by','title','note','broughtBy','comments'])&&
+          text(r.note,1200)&&fixed(['title','note','by'])&&(was||r.by===actor)&&
+          Object.hasOwn(r,'broughtBy')&&
+          (was?.broughtBy===r.broughtBy||(!was?.broughtBy||was.broughtBy===actor)&&(r.broughtBy===actor||r.broughtBy===null));
+      case 'gearRequests': {
+        if(!allowed(r,['id','title','by','sorted','comments','lender'])||!fixed(['title','by'])||
+            typeof r.sorted!=='boolean')return false;
+        if(!was)return r.by===actor&&r.lender===undefined;
+        if(r.lender===was.lender)return r.sorted===was.sorted||(!r.lender&&actor===r.by);
+        if(was.lender)return r.lender===undefined&&!r.sorted&&[was.lender,r.by].includes(actor);
+        return !was.sorted&&r.sorted&&r.lender===actor&&clean(actor)!==clean(r.by);
+      }
       case 'tasks':
         return allowed(r,['id','title','done'])&&fixed(['title'])&&typeof r.done==='boolean';
       case 'ideas':
@@ -126,7 +130,7 @@ function validList(area,next,old,actor,admin){
           names(r.interested)&&same(r.interested.filter(n=>n!==actor),(was?.interested||[]).filter(n=>n!==actor));
       case 'expenses':
         return allowed(r,['id','title','paidBy','splitBetween','settled','amount','comments'])&&
-          person(r.paidBy)&&Number.isFinite(r.amount)&&r.amount>0&&r.amount<1e7&&names(r.splitBetween)&&r.splitBetween.length>0&&
+          person(r.paidBy)&&Number.isFinite(r.amount)&&r.amount>0&&r.amount<1e7&&Math.round(r.amount*100)/100===r.amount&&names(r.splitBetween)&&r.splitBetween.length>0&&
           typeof r.settled==='boolean'&&fixed(['title','paidBy','amount'])&&
           (!was||same(was.splitBetween,r.splitBetween)&&(was.settled===r.settled||actor===r.paidBy));
       default:return false;
@@ -186,7 +190,39 @@ async function read(){
   const stored=file?await new Response(file.stream).json():{};
   const plan={version:'start',cars:startingCars(),competition:null,rooms:roster(),items:[],gearRequests:[],
     attendees:[],travel:{},tasks:[],ideas:[],expenses:[],groceries:[],...stored};
+  plan.items=plan.items.filter(r=>!r.personal);
   return {plan};
+}
+// Personal entries are stored separately. No shared read, conflict or write
+// response includes them. Names are display labels, never access credentials.
+async function packing(req,res,key){
+  if(!/^[a-f0-9]{64}$/.test(key))return res.status(403).json({});
+  const path='silverstar-2027/private/'+createHash('sha256').update(key).digest('hex')+'.json';
+  const load=async()=>{
+    const file=await get(path,{...options,useCache:false});
+    return file?new Response(file.stream).json():{version:'start',items:[]};
+  };
+  if(req.method==='GET')return res.status(200).json(await load());
+  const b=req.body;
+  if(!/^application\/json\b/i.test(req.headers['content-type']||'')||!record(b)||!person(b.owner)||
+     !text(b.version)||!rows(b.items,200)||!b.items.every(x=>allowed(x,['id','title','note'])&&
+       title(x.title)&&text(x.note,1200)))return res.status(422).json({});
+  const etag=b.version==='start'?null:(await head(path,options)).etag;
+  const old=await load();
+  if(old.owner&&old.owner!==b.owner)return res.status(403).json({});
+  if(old.version!==b.version)return res.status(409).json(old);
+  const next={version:randomUUID(),owner:b.owner,items:b.items};
+  try{
+    await put(path,JSON.stringify(next),{...options,contentType:'application/json',addRandomSuffix:false,
+      ...(etag?{ifMatch:etag,allowOverwrite:true}:{allowOverwrite:false})});
+  }catch(err){
+    if(err instanceof BlobPreconditionFailedError||!etag){
+      const fresh=await load();
+      if(fresh.version!==old.version)return res.status(409).json(fresh);
+    }
+    throw err;
+  }
+  return res.status(200).json(next);
 }
 module.exports=async function handler(req,res){
   res.setHeader('Cache-Control','private, no-store');
@@ -195,6 +231,10 @@ module.exports=async function handler(req,res){
     return reject(404,'Not available.');
   if(!['GET','POST'].includes(req.method))return reject(405,'Unsupported method.');
   try{
+    if(req.query?.packing==='1'){
+      if(req.headers['sec-fetch-site']&&req.headers['sec-fetch-site']!=='same-origin')return reject(403,'Use the trip page.');
+      return await packing(req,res,req.headers['x-trip-pack']||'');
+    }
     if(req.method==='GET')return res.status(200).json((await read()).plan);
     if(!/^application\/json\b/i.test(req.headers['content-type']||'')||
       (req.headers['sec-fetch-site']&&req.headers['sec-fetch-site']!=='same-origin'))return reject(403,'Use the trip page.');
