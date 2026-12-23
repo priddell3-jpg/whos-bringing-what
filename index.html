@@ -513,6 +513,21 @@
   .lodge .overline{color:var(--mint);margin-bottom:7px}
   .lodge p:not(.overline){color:var(--mist);margin-top:8px;font-size:15px;max-width:55ch}
   .lodge .btn,.trip-linklist .btn{color:var(--mint);border-color:var(--line);background:var(--raised)}
+  #ss-duplex{scroll-margin-top:16px;padding:18px}
+  #ss-duplex .section-title{align-items:center;margin-bottom:0;flex-wrap:wrap;gap:0 12px}
+  #ss-duplex h3{font-size:17px;letter-spacing:-.01em;font-weight:650}
+  #ss-duplex p{max-width:none;line-height:1.45}
+  #ss-duplex strong{color:var(--snow);font-weight:600}
+  #ss-duplex .listing{font-size:14px;display:inline-flex;align-items:center;min-height:44px;color:var(--mint);text-underline-offset:3px}
+  .door-pins{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(210px,100%),1fr));gap:8px;margin-top:16px}
+  .door-pins a{display:grid;grid-template-columns:minmax(0,1fr) auto;align-items:center;gap:3px 8px;padding:12px 14px;text-decoration:none;border-radius:13px;background:var(--raised);color:var(--mint);font-size:15px;font-weight:600}
+  .door-pins small{grid-column:1;color:var(--mist);font-size:13px;font-weight:500}
+  .door-pins span{grid-column:2;grid-row:1 / span 2;font-size:19px}
+  .arrival-block{margin-top:17px;padding-top:16px;border-top:1px solid var(--line)}
+  #ss-duplex .trip-linklist{gap:8px;margin-top:12px}
+  #ss-duplex .btn{flex:1 1 auto;padding-inline:12px}
+  #ss-duplex .directions a:first-child{color:var(--on-mint);background:var(--mint);border-color:var(--mint)}
+  #panel-cars .arrival-jump{margin:-8px 0 10px;padding-left:0;color:var(--mint)}
   .day-row{display:grid;grid-template-columns:45px 1fr;gap:15px;align-items:start;padding:15px}.date-tile{text-align:center;color:var(--mint)}
   .date-tile span,.date-tile b{display:block}.date-tile b{font:500 28px var(--serif)}
   .day-row h3,.trip-card h3{font:650 16px/1.3 -apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif}
@@ -863,6 +878,7 @@ function mergePlan(event,plan){
   if(!event||!plan)return;
   const competition=plan.competition||makeSilverstarEvent();
   Object.assign(event,copyJSON(planSection(competition,"competition")));
+  event.duplex=copyJSON(plan.duplex||[]);
   for(const field of sharedFields)event[field]=copyJSON(plan[field]);
 }
 function planLabel(){
@@ -2849,6 +2865,42 @@ function weekendPlan(){
     <div class="section-title"><h2 id="ss-village-title">Village activities</h2></div>
     <ul class="itinerary village-list">${activities.map(([name,url,label])=>`<li>${name}${url?`<a href="${url}" target="_blank" rel="noopener noreferrer">${label}</a>`:''}</li>`).join('')}</ul></section>`;
 }
+function duplexPanel(ev){
+  const doors=ev.duplex||[];
+  const destination=d=>encodeURIComponent(d.street.replace(/ Drive$/," Dr")+", Vernon, BC");
+  const maps="https://www.google.com/maps/";
+  const pin=q=>maps+"search/?api=1&query="+q;
+  // Use the driver's own origin. Both doors share the same approach. The individual
+  // address pins deliberately omit waypoints for anyone already in the Okanagan.
+  const route=doors.length?maps+"dir/?api=1&destination="+destination(doors[0])+
+    "&waypoints="+encodeURIComponent("Harvey Ave & Richter St, Kelowna, BC")+"&travelmode=driving":"";
+  const listing="https://www.airbnb.ca/rooms/1382108744325018989";
+  return `<section class="trip-section lodge" id="ss-duplex" tabindex="-1" aria-labelledby="duplex-title">
+    <div class="section-title"><h2 id="duplex-title">The duplex</h2>
+      <a class="listing" href="${listing}" target="_blank" rel="noopener noreferrer">View Airbnb ↗</a></div>
+    <p>Silver Star Mountain, BC · Ski-in/ski-out with a shared deck, hot tub and sauna. No pets.</p>
+    ${doors.length?`<div class="door-pins">${doors.map(d=>`<a href="${esc(pin(destination(d)))}" target="_blank" rel="noopener noreferrer">
+      <small>${esc(d.name)}</small>${esc(d.street)}<span aria-hidden="true">↗</span></a>`).join("")}</div>`:""}
+    <div class="arrival-block">
+      <h3>From Vancouver via Kelowna</h3>
+      <p>Take the Coquihalla (Hwy 5) to Merritt, then Hwy 97C to Kelowna. Follow Hwy 97 north to Vernon and take Silver Star Road up the mountain.</p>
+      <p>Check DriveBC before leaving. Allow extra time for snow.</p>
+      <div class="trip-linklist directions">${tripExternal(route,"Google Maps via Kelowna")}${tripExternal("https://www.drivebc.ca/","DriveBC")}</div>
+    </div>
+    <div class="arrival-block">
+      <h3>Last stops in Vernon</h3>
+      <p>Walmart is at 2200 58th Ave. Pick a liquor store that works for you and buy any drinks before heading up the hill.</p>
+      <div class="trip-linklist">${tripExternal(pin(encodeURIComponent("Walmart Supercentre, 2200 58 Ave, Vernon, BC")),"Walmart")}
+        ${tripExternal(pin(encodeURIComponent("Liquor stores in Vernon, BC")),"Find liquor stores")}</div>
+      ${doors.length?'<p>Already in Vernon? Tap either address above for the last leg.</p>':""}
+    </div>
+    <div class="arrival-block">
+      <h3>When you arrive</h3>
+      <p><strong>Parking</strong> · Six spots total. Each side fits two cars nose to tail in the garage and one in the driveway. First in, pull as far left as you can to leave room for everyone.</p>
+      <p><strong>Ski room</strong> · Bring your gear inside overnight so it’s warm in the morning. With 22 of us, please keep everything together and leave room for others.</p>
+    </div>
+  </section>`;
+}
 function viewTripOverview(ev){
   const cars=tripCars(ev), ownRide=cars.find(c=>sameName(c.driver,state.me)||tripRiders(c).some(n=>sameName(n,state.me)));
   const rooms=tripRooms(ev), room=rooms.find(r=>tripRoomPeople(r).some(n=>sameName(n,state.me)));
@@ -2860,8 +2912,7 @@ function viewTripOverview(ev){
     ${tripButton("rooms","Your bedroom",room?[room.side,room.name||room.title||"Bedroom"].filter(Boolean).join(" · "):"Awaiting assignment")}
     ${tripButton("bringing","Bringing",counts.need?counts.need+" needed":counts.got?counts.got+" covered":"Add an item or borrow gear")}
     </div></section>
-  <section class="trip-section lodge"><h2>The duplex</h2><p>Ski-in/ski-out, shared deck, hot tub and sauna. No pets.</p>
-    <div class="trip-linklist">${tripExternal('https://www.airbnb.ca/rooms/1382108744325018989','View Airbnb')}</div></section>
+  ${duplexPanel(ev)}
   <section class="trip-section"><div class="section-title"><h2>Before you go</h2></div>
     <div class="trip-linklist">${tripExternal('https://www.skisilverstar.com/tickets-passes/winter-tickets/','Lift tickets')}${tripExternal('https://www.skisilverstar.com/lessons-rentals/rentals/alpine-rentals/','Ski & boot rentals')}</div></section>
   ${weekendPlan()}
@@ -2952,6 +3003,7 @@ function viewTripCars(ev){
   }).join("");
   return '<section class="trip-section">'+tripPanelHeading("Cars",cars.length+" listed")+
     '<p class="trip-muted ride-intro">Drivers, choose your drivetrain and tires below. Tap <strong>Edit car</strong> to add passenger seats and travel plans. Anyone can move passengers. Only the driver and organizer can edit car details.</p>'+
+    '<button type="button" class="linkbtn arrival-jump" data-act="ss-duplex">Directions &amp; parking →</button>'+
     (!sharePlan&&feedback?'<p class="trip-note ride-intro">Preview · Edits stay on this device. Message Pat to confirm your plans.</p>':'')+
     '<div class="trip-list">'+(cards||'<p class="empty">No cars yet.</p>')+'</div>'+
     (tripHost()||(!hasRide(ev,state.me)&&(!sharePlan||competitionRoster(ev).some(n=>sameName(n,state.me))))?'<div class="trip-section">' +(state.ui.ssCarEdit==="new"?tripVehicleForm(null):
@@ -3484,8 +3536,10 @@ document.addEventListener("click",e=>{
   }
   else if(a==="ss-new-car"){state.ui.ssCarEdit="new";render();}
   else if(a==="ss-vehicle")setVehicleOption(id,el.dataset.key,el.dataset.value);
-  else if(a==="ss-village"){
-    const section=document.getElementById("ss-village");
+  else if(a==="ss-village"||a==="ss-duplex"){
+    if(a==="ss-duplex")setTab("overview");
+    const section=document.getElementById(a);
+    if(!section)return;
     section.focus({preventScroll:true});section.scrollIntoView({block:"start"});
   }
   else if(a==="ss-edit-car"){const c=tripCars(ev).find(c=>c.id===id);if(c&&tripCarOwn(c)){state.ui.ssCarEdit=id;render();}}

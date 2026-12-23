@@ -8,6 +8,12 @@ Anyone with the link can see the trip, including packing lists, travel plans and
 
 Thursday through Sunday plans and village links are on Home. The Games tab shows the rules, each event and standings. No passengers, team memberships or captains are preselected.
 
+## Arrival
+
+Home → The duplex and Cars → Directions & parking show the same directions. The two address links go straight to Google Maps. The driving route starts at the driver's location and goes via Kelowna to the first door. Use the direct pins for local trips.
+
+The two property names and streets are held in the shared plan under `duplex`. Only the organizer can update this section through a version-checked request. Each entry has only `name` and `street`. All trip guests can see those details. Keep access codes and private booking information out of the trip.
+
 ## TV games
 
 Weekend picks has room for 15 games, including four TV rounds. Guests can message Pat with suggestions. At the limit the organizer can remove an unscored game to make room for a new one.

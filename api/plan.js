@@ -60,7 +60,7 @@ function validCompetition(data,people){
   });
 }
 // Publish only the selected section. The organizer file and browser session never enter the plan.
-const areas=['cars','competition','rooms','items','gearRequests','attendees','travel','tasks','ideas','expenses','groceries'];
+const areas=['cars','competition','rooms','items','gearRequests','attendees','travel','tasks','ideas','expenses','groceries','duplex'];
 const record=v=>!!v&&typeof v==='object'&&!Array.isArray(v);
 const person=n=>text(n,60)&&n.trim()===n&&n!==''&&!(n in Object.prototype);
 const names=(xs,max=80)=>Array.isArray(xs)&&xs.length<=max&&xs.every(person)&&unique(xs.map(clean));
@@ -157,6 +157,12 @@ function validGroceries(next,old,actor,admin){
 }
 function validSection({area,data,actor},plan,admin){
   const old=plan[area];
+  // The organizer supplies only two destination labels and street addresses.
+  // Links are constructed by the app, never supplied by a guest.
+  if(area==='duplex')return admin&&Array.isArray(data)&&data.length===2&&
+    data.every(d=>record(d)&&allowed(d,['name','street'])&&person(d.name)&&
+      text(d.street,80)&&/^\d{1,6} [\p{L}\d .'-]+$/u.test(d.street))&&
+    unique(data.map(d=>clean(d.name)))&&unique(data.map(d=>clean(d.street)));
   if(area==='rooms')return admin&&validRooms(data);
   if(area==='competition'||area==='cars'){
     const people=new Set([...roster(),...plan.rooms].flatMap(r=>r.people));
@@ -196,7 +202,7 @@ module.exports=async function handler(req,res){
     if(!record(body)||!areas.includes(body.area)||!person(body.actor)||Buffer.byteLength(JSON.stringify(body))>350000)
       return reject(400,'Invalid update.');
     const admin=isHost(req);
-    if(['competition','rooms'].includes(body.area)&&!admin)return reject(403,'Organizer access required.');
+    if(['competition','rooms','duplex'].includes(body.area)&&!admin)return reject(403,'Organizer access required.');
     if(!text(body.version))return reject(400,'Missing trip version.');
     // Read the storage API's version before reading the body. The delivery
     // response's HTTP ETag can differ from the one expected by conditional PUT.
