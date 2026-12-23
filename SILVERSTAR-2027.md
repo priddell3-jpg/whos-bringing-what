@@ -1,6 +1,6 @@
-# SilverStar weekend preview
+# SilverStar weekend
 
-The Vercel Preview for feature/silverstar-trip-hub-2027 serves the trip at / and /silverstar. Keep this branch separate from main. The deployed page comes from index.html, with the guest list supplied at build time. Do not commit private booking details, guest assignments, credentials or generated config files.
+The group link is https://whos-bringing-what-git-feature-silverstar-trip-hub-2027-prd4.vercel.app/ and also works at /silverstar. It follows the Vercel Preview for feature/silverstar-trip-hub-2027. Keep this branch separate from main. The deployed page comes from index.html, with the guest list supplied at build time. Do not commit private booking details, guest assignments, credentials or generated config files.
 
 ## Guest access
 
@@ -9,6 +9,8 @@ Anyone with the link can see the trip, including packing lists, travel plans and
 Thursday through Sunday plans and village links are on Home. The Games tab shows the rules, each event and standings. No passengers, team memberships or captains are preselected.
 
 ## TV games
+
+Weekend picks has room for 15 games, including four TV rounds. Guests can message Pat with suggestions. At the limit the organizer can remove an unscored game to make room for a new one.
 
 On the laptop, open Games → TV mode. Mirror the screen to the TV. Give each team one answer sheet. SilverStar pub quiz includes 15 questions and works once the page has loaded. Use the right arrow to reveal the answer and advance, and the left arrow to go back. External rounds open in a new tab and require an internet connection. Use the TV speakers for Bandle.
 

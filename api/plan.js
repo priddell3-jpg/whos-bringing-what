@@ -41,7 +41,7 @@ function validCompetition(data,people){
   if(!record(data)||!allowed(data,['teams','games','scores']))return false;
   const {teams,games,scores}=data;
   if(![teams,games,scores].every(rows=>Array.isArray(rows)&&rows.every(x=>validId(x.id))&&unique(rows.map(x=>x.id))))return false;
-  if(teams.length>4||games.length>80||scores.length>600||!unique(teams.map(t=>clean(t.name))))return false;
+  if(teams.length>4||games.length>15||scores.length>600||!unique(teams.map(t=>clean(t.name))))return false;
   const players=[];
   for(const t of teams){
     if(!allowed(t,['id','name','theme','captain','members'])||!text(t.name,42)||!clean(t.name)||!text(t.theme,100)||

@@ -694,7 +694,7 @@
   .screen-main{margin:auto;width:100%;padding:4vh 0}
   #tv-view h1{font-size:clamp(30px,min(5.1vw,8.2vh),124px);line-height:1.1;font-weight:650;letter-spacing:-.035em;text-wrap:balance}
   #tv-view p{font-size:clamp(18px,min(2.4vw,4.2vh),65px);line-height:1.38;color:var(--mist);margin-top:1.6vh;text-wrap:balance}
-  .screen-picks{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:1.2vw;margin-top:5vh}
+  .screen-picks{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:1.2vw;margin-top:5vh}
   .screen-picks button{display:flex;flex-direction:column;justify-content:space-between;text-align:left;gap:2vh;min-height:18vh;padding:1.8vw;background:#1c3341;color:var(--snow);border-radius:1.4vw;border:1px solid #43616a;cursor:pointer}
   .screen-picks button:is(:hover,:focus-visible){border-color:var(--mint);background:#234750}
   #tv-view small{color:var(--mint);font-size:clamp(15px,1.6vw,38px);font-weight:600}
@@ -704,7 +704,7 @@
   .screen-controls{display:flex;justify-content:center;align-items:center;flex-wrap:wrap;gap:14px;margin-top:6vh}
   .screen-hint{color:var(--mist);font-size:clamp(14px,1.2vw,30px);margin-top:2.4vh}
   @media(max-width:760px){
-    .screen-picks{grid-template-columns:repeat(2,minmax(0,1fr));gap:10px;margin-top:24px}
+    .screen-picks{gap:10px;margin-top:24px}
     .screen-picks button{padding:14px;border-radius:16px;min-height:125px}
     #tv-view header div{gap:6px}#tv-view header .btn{padding:8px 10px}
     .tv-invite .primary{width:100%}
@@ -1863,7 +1863,7 @@ function viewName(){
       ${sharePlan?'<p class="hint">Anyone with the link can see what you share.</p>':""}
       ${errHtml()}<button type="submit" class="btn primary block enter">${silver?'Open trip':eventName?'Open event':'Continue'} <span aria-hidden="true">→</span></button></form>`;
   const general=`<section class="cover general-cover"><div class="cover-copy"><p class="overline">Group planner</p><h1>${esc(eventName||"Who’s Bringing What")}</h1><p class="cover-place">Rides, shared lists and plans, together in one place.</p></div></section>`;
-  return `<main class="entry-wrap"><div class="mast"><span class="wordmark">${mountainMark()} Trip book</span>${feedback?'<small class="preview-label">Preview</small>':''}</div>${silver?tripCover(true):general}<section class="entry-form">${entry}</section></main>`;
+  return `<main class="entry-wrap"><div class="mast"><span class="wordmark">${mountainMark()} Trip book</span>${feedback&&!sharePlan?'<small class="preview-label">Preview</small>':''}</div>${silver?tripCover(true):general}<section class="entry-form">${entry}</section></main>`;
 }
 
 /* ---------- home ---------- */
@@ -2659,17 +2659,15 @@ function viewTripEvent(ev){
     '<nav class="trip-dock guest-dock" role="tablist" aria-label="Trip navigation">'+dock+'</nav>';
 }
 // IDs persist with the scorebook. Only these fixed destinations can open from a game.
+const gameLimit=15;
 const weekendExtras=[
   ["ss-tv-quiz","SilverStar pub quiz","TV · 15 min","Three rounds of five. Give each team a pen and paper. Lock in one answer per question before the reveal. Most correct out of 15 wins."],
   ["ss-tv-sporcle","Sporcle country relay","TV · 8 min","Start Countries of the World. Each team gets 10 seconds to name a new country. The host types it in. Play 10 turns each, rotating speakers. Most accepted answers wins.","https://www.sporcle.com/games/g/world","Open Sporcle"],
   ["ss-tv-world","WorldGuessr","TV · 10 min","Choose singleplayer. Explore each street view for 45 seconds. Teams write down the country before the host drops a pin. Play five locations. Most correct countries wins.","https://www.worldguessr.com/","Open WorldGuessr"],
-  ["ss-tv-time","TimeGuessr","TV · 10 min","Show the five daily photos. Teams write a country and a year before the host submits a guess. Award one point for the right country and one for the closest year, including ties. Highest total wins.","https://timeguessr.com/play?mode=daily","Open TimeGuessr"],
-  ["ss-tv-jet","JetPunk general knowledge","TV · 8 min","Display the questions and read the first 10 aloud. Give teams 20 seconds per question to write an answer. Keep the answer key off screen until everyone’s done. Most correct wins.","https://www.jetpunk.com/quizzes/general-knowledge-quiz-1","Open JetPunk"],
   ["ss-tv-song","Bandle song challenge","TV · 3 min","Play today’s song through the TV, adding one instrument at a time. Each team writes down a single guess and the stage they locked it in. Earliest correct song title wins. Teams on the same stage tie.","https://bandle.app/","Open Bandle"],
   ["ss-pair-egg","Partner egg toss","Outdoor · 10 min","Pick two pairs per team and give each pair an egg. Start one metre apart and toss back and forth. After each catch, both take a step back. A drop or crack ends that run. Add both pairs’ clean catches. Most wins. Use a soft ball indoors or if it’s icy."],
   ["ss-party-fish","Fishbowl","Party · 20 min","Everyone puts one funny name or phrase in a bowl. Take 30-second team turns. First describe it, then act it out, then give one word. Refill the bowl with the same slips between rounds. Rotate clue-givers. Most correct guesses across all three rounds wins."],
   ["ss-party-cheers","Cheers to the Governor","Party · 6 min","Each team gets 90 seconds to count around a circle to 21. At 21, toast and add a rule, like clapping instead of saying seven. A mistake restarts the count. Most completed rounds wins. Break ties with the last count."],
-  ["ss-party-medusa","Medusa cup duel","Party · 8 min","Send two players per team to a table with empty cups. Heads down. On three, look at someone from another team. If you lock eyes, race to flip your cup upright. Each win earns one point. Rotate players after each of five rounds. Most points wins."],
   ["ss-party-pong","Beer pong shootout","Party · 10 min","Set six cups of water in a triangle. Each team gets 12 throws, taking turns down the lineup. Remove each hit cup and reset the rack between teams. Most cups hit wins. Keep drinks on the side."]
 ];
 const tvGames=weekendExtras.filter(([id])=>id.startsWith("ss-tv-"));
@@ -2764,7 +2762,7 @@ function gameGroups(ev,games){
   const sets=new Map([["TV games",[]],["Partner & outdoor",[]],["Party games",[]],["Other challenges",[]]]);
   for(const g of games){
     const key=tvGames.some(([id])=>id===g.id)?"TV games":g.kind.startsWith("Outdoor")?"Partner & outdoor":
-      g.kind.startsWith("Party")||g.kind==="Optional drinking"||g.id==="ss-game-11"?"Party games":"Other challenges";
+      g.kind.startsWith("Party")||g.kind==="Optional drinking"?"Party games":"Other challenges";
     sets.get(key).push(g);
   }
   return [...sets].filter(([,group])=>group.length).map(([title,group])=>
@@ -2773,19 +2771,15 @@ function gameGroups(ev,games){
 }
 function makeSilverstarEvent(){
   const list=["Pat","Jer","Thomas","Jonah","Nelson"];
-  const types=[
-    ["Nighttime toboggan race","Outdoor","Only on a permitted, safe run in appropriate conditions."],
-    ["Boat race relay","Optional drinking","Non-alcoholic alternatives welcome."],
-    ["Flip cup tournament","Optional drinking","Non-alcoholic alternatives welcome."],
-    ["Stack cup","Optional drinking",""],
-    ["Keg stand challenge","Optional drinking","Participation is entirely optional."],
-    ["Beer bong competition","Optional drinking","Participation is entirely optional."],
-    ["Karaoke panel","All ages","Judging panel."],
-    ["Best team theme","All ages",""],
-    ["Team dinner challenge","All ages","Dinner judged using Ilya’s house rules."],
-    ["Most improved skier or snowboarder","All ages",""],
-    ["Darts-themed challenge","Targets",""],
-    ["Boat race","Optional",""]
+  // Keep the original IDs so previously recorded places still refer to the same game.
+  const classics=[
+    ["ss-game-0","Nighttime toboggan race","Outdoor","Only on a permitted, safe run in appropriate conditions."],
+    ["ss-game-1","Boat race relay","Optional drinking","Non-alcoholic alternatives welcome."],
+    ["ss-game-2","Flip cup tournament","Optional drinking","Non-alcoholic alternatives welcome."],
+    ["ss-game-3","Stack cup","Optional drinking",""],
+    ["ss-game-6","Karaoke panel","All ages","Judging panel."],
+    ["ss-game-7","Best team theme","All ages",""],
+    ["ss-game-9","Most improved skier or snowboarder","All ages",""]
   ];
   return {id:SILVERSTAR_ID,name:"SilverStar Ski Trip 2027",
     startDate:"2027-01-28",endDate:"2027-01-31",when:"Thu 28 – Sun 31 Jan 2027",
@@ -2793,10 +2787,7 @@ function makeSilverstarEvent(){
     attendees:[],items:[],expenses:[],travel:{},ideas:[],
     cars:list.map((driver,i)=>({id:"ss-car-"+i,driver,label:driver==="Nelson"?"Rental vehicle":"Vehicle",seats:null,riders:[],notes:""})),
     rooms:[],teams:[],scores:[],
-    gameListVersion:3,games:[
-      ...types.map((x,i)=>({id:"ss-game-"+i,title:x[0],kind:x[1],note:x[2]})),
-      ...weekendExtras.map(([id,title,kind,note])=>({id,title,kind,note}))
-    ],
+    gameListVersion:4,games:[...classics,...weekendExtras].map(([id,title,kind,note])=>({id,title,kind,note})),
     trip:{kind:"silverstar",expected:22,accommodation:"https://www.airbnb.ca/rooms/1382108744325018989",
       liftTickets:"https://www.skisilverstar.com/tickets-passes/winter-tickets/",
       sharedDoc:"https://docs.google.com/document/d/1yB_QYJkMd6exwzHgnrO3v3VLBwxC6uxkR_Y1jMP-6Ek/edit"}};
@@ -2960,7 +2951,7 @@ function viewTripCars(ev){
       '</div></article>';
   }).join("");
   return '<section class="trip-section">'+tripPanelHeading("Cars",cars.length+" listed")+
-    '<p class="trip-muted ride-intro">Drivers, tap Edit car to add seats, travel plans, drivetrain and tires. Add confirmed passengers below. Pat will help with the rest.</p>'+
+    '<p class="trip-muted ride-intro">Drivers, choose your drivetrain and tires below. Tap <strong>Edit car</strong> to add passenger seats and travel plans. Anyone can move passengers. Only the driver and organizer can edit car details.</p>'+
     (!sharePlan&&feedback?'<p class="trip-note ride-intro">Preview · Edits stay on this device. Message Pat to confirm your plans.</p>':'')+
     '<div class="trip-list">'+(cards||'<p class="empty">No cars yet.</p>')+'</div>'+
     (tripHost()||(!hasRide(ev,state.me)&&(!sharePlan||competitionRoster(ev).some(n=>sameName(n,state.me))))?'<div class="trip-section">' +(state.ui.ssCarEdit==="new"?tripVehicleForm(null):
@@ -3169,14 +3160,9 @@ const eventNotes={
   "ss-game-1":"Complete the relay in order. Fastest clean finish wins.",
   "ss-game-2":"Rank teams by tournament finish.",
   "ss-game-3":"Fastest completed cup stack wins.",
-  "ss-game-4":"Team balance challenge. Judges score creativity and coordination.",
-  "ss-game-5":"Use a target toss. Most accurate team wins.",
   "ss-game-6":"Judges rank performance and crowd response.",
   "ss-game-7":"Vote on creativity and team spirit.",
-  "ss-game-8":"Judge taste, presentation and teamwork.",
-  "ss-game-9":"Vote for the biggest improvement. The winner earns points for their team.",
-  "ss-game-10":"Play a target round. Highest combined score wins.",
-  "ss-game-11":"One round. Rank teams by finish order."
+  "ss-game-9":"Vote for the biggest improvement. The winner earns points for their team."
 };
 function matchEditor(ev,g,results){
   const teams=tripTeams(ev);
@@ -3263,6 +3249,7 @@ function viewTripGames(ev){
   const played=games.filter(g=>scores.some(s=>s.gameId===g.id)).length;
   return `<section class="trip-section">
     ${tripPanelHeading('Competition',played+' of '+games.length+' scored')}
+    <p class="trip-muted">Got a game idea? Message Pat with the name and how to play.</p>
     ${games.some(g=>tvGames.some(([id])=>g.id===id))?`<div class="tv-invite"><div><h3>Play on the TV</h3>
     <p class="trip-muted">Connect the laptop. Give each team a pen and paper. No phones needed.</p></div>
     ${tvAction("home","TV mode","",true)}</div>`:""}
@@ -3283,10 +3270,10 @@ function viewTripGames(ev){
       <div class="itinerary podium">${[1,2,3,4].map(i=>`<div><small>${placeNames[i]}</small><strong>${gamePoints[i]} ${i===4?'pt':'pts'}</strong></div>`).join('')}</div>
       <p class="trip-muted">Tied teams get the same points. Skipping a game earns zero. The highest total wins.</p>
       <p class="trip-muted">All games are optional. Alcohol is never required or scored.</p></section>
-    <section class="trip-section">${tripPanelHeading("Games",games.length+" events")}
+    <section class="trip-section">${tripPanelHeading("Weekend picks",games.length+(games.length===1?" game":" games"))}
       ${admin&&teams.length<2?'<p class="trip-muted ride-intro">Create at least two teams to start scoring.</p>':''}
       ${gameGroups(ev,games)}
-      ${admin?`<div class="trip-section">${state.ui.ssShowGame?gameForm:'<button class="btn block" data-act="ss-open-game">Add game</button>'}</div>`:''}
+      ${admin?`<div class="trip-section">${games.length>=gameLimit?'<p class="trip-muted">At the 15-game limit. Remove an unscored game to add another.</p>':state.ui.ssShowGame?gameForm:'<button class="btn block" data-act="ss-open-game">Add game</button>'}</div>`:''}
     </section></section>`;
 }
 // Old previews kept entire trips in the browser. Offer explicit, non-destructive imports
@@ -3473,10 +3460,11 @@ function tripAddPoints(){
 }
 function tripAddGame(){
   if(!tripHost())return;
+  if(tripGames(currentEvent()).length>=gameLimit){announce("Remove an unscored game first.");return;}
   const title=val("ss-game-title"),kind=val("ss-game-kind"),note=val("ss-game-note");
   if(!title){announce("Enter a game name.");return;}
   const game={id:uid(),title,kind,note};state.ui.ssShowGame=false;
-  mutateCompetition(e=>{if(!tripGames(e).some(g=>g.id===game.id))tripGames(e).push(game);});
+  mutateCompetition(e=>{if(tripGames(e).length<gameLimit&&!tripGames(e).some(g=>g.id===game.id))tripGames(e).push(game);});
   announce("Game added");
 }
 document.addEventListener("click",e=>{
@@ -3524,7 +3512,7 @@ document.addEventListener("click",e=>{
   }
   else if(a==="ss-open-points"&&tripHost()){state.ui.ssShowPoints=true;render();}
   else if(a==="ss-remove-score"&&tripHost())mutateCompetition(e=>{e.scores=tripScores(e).filter(x=>x.id!==id);});
-  else if(a==="ss-open-game"&&tripHost()){state.ui.ssShowGame=true;render();}
+  else if(a==="ss-open-game"&&tripHost()&&tripGames(ev).length<gameLimit){state.ui.ssShowGame=true;render();}
   else if(a==="ss-delete-game"&&tripHost()&&!tripScores(ev).some(s=>s.gameId===id)&&confirm("Remove this game?"))
     mutateCompetition(e=>{if(!tripScores(e).some(s=>s.gameId===id))e.games=tripGames(e).filter(g=>g.id!==id);});
   else if(a==="ss-cancel-form"){
@@ -3704,12 +3692,17 @@ if(CLOUD){
   if(feedback){
     state.events=state.events.filter(tripIsSilverstar);
     const existing=state.events.find(t=>t.id===SILVERSTAR_ID);
-    if(existing&&!(existing.gameListVersion>=3)){
-      const additions=makeSilverstarEvent().games.slice(existing.gameListVersion?12:11);
-      for(const extra of additions){
-        if(!tripGames(existing).some(g=>g.id===extra.id||sameName(g.title,extra.title)))existing.games.push(extra);
+    if(existing&&!(existing.gameListVersion>=4)){
+      // Local-only previews can have custom games or results. Preserve both.
+      const retired=new Set(["ss-game-4","ss-game-5","ss-game-8","ss-game-10","ss-game-11","ss-party-medusa","ss-tv-time","ss-tv-jet"]);
+      existing.games=tripGames(existing).filter(g=>!retired.has(g.id)||tripScores(existing).some(r=>r.gameId===g.id));
+      if(!(existing.gameListVersion>=3)){
+        for(const [id,title,kind,note] of weekendExtras){
+          if(existing.games.length>=gameLimit)break;
+          if(!existing.games.some(g=>g.id===id||sameName(g.title,title)))existing.games.push({id,title,kind,note});
+        }
       }
-      existing.gameListVersion=3;saveDemoEvents();
+      existing.gameListVersion=4;saveDemoEvents();
     }
     window.addEventListener("storage",e=>{
       if(e.key!==EKEY || !e.newValue)return;

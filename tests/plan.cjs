@@ -210,16 +210,21 @@ async function sharedSections(a,b){
 }
 function testLounge(s){
  const games=JSON.parse(s.run("JSON.stringify(currentEvent().games)"));
- assert.equal(new Set(games.map(g=>g.id)).size,23);
- assert.equal(games.filter(g=>g.id.startsWith('ss-tv-')).length,6);
- assert.equal(games.filter(g=>g.id.startsWith('ss-party-')).length,4);
- for(const label of ['TV mode','Sporcle country relay','Partner egg toss','Medusa cup duel','Cheers to the Governor','Fishbowl','Beer pong shootout'])assert.ok(s.app.innerHTML.includes(label));
+ assert.equal(new Set(games.map(g=>g.id)).size,15);
+ assert.match(s.app.innerHTML,/Got a game idea\? Message Pat/);
+ assert.match(s.app.innerHTML,/Weekend picks<.*15 games/);
+ for(const g of games)assert.equal(s.app.innerHTML.split('<h3>'+g.title+'</h3>').length,2,g.title);
+ assert.equal(games.filter(g=>g.id.startsWith('ss-tv-')).length,4);
+ assert.equal(games.filter(g=>g.id.startsWith('ss-party-')).length,3);
+ for(const label of ['TV mode','Partner egg toss','SilverStar pub quiz','WorldGuessr','Bandle song challenge','Sporcle country relay','Karaoke panel','Flip cup tournament','Boat race relay','Cheers to the Governor','Fishbowl','Beer pong shootout'])assert.ok(s.app.innerHTML.includes(label),label);
+ assert.doesNotMatch(s.app.innerHTML,/Medusa|Beer bong|Keg stand|TimeGuessr|JetPunk|Team dinner challenge|Darts-themed|>Boat race</);
  const dialog=s.fields['tv-view']={open:false,dataset:{},querySelector(){return null},
    showModal(){this.open=true;},close(){this.open=false;this.onclose?.()}};
  s.click('ss-tv-home');
  assert.equal(dialog.open,true);
  assert.match(dialog.innerHTML,/Pick a round/);
- for(const id of ['ss-tv-world','ss-tv-sporcle','ss-tv-time','ss-tv-song','ss-tv-jet']){
+ assert.equal((dialog.innerHTML.match(/data-act="ss-tv-open"/g)||[]).length,4);
+ for(const id of ['ss-tv-world','ss-tv-sporcle','ss-tv-song']){
    s.click('ss-tv-open',id);
    assert.match(dialog.innerHTML,/target="_blank" rel="noopener noreferrer" href="https:\/\//);
    assert.doesNotMatch(dialog.innerHTML,/ss-score-game|ss-new-team|organizer-file/);
@@ -241,12 +246,47 @@ function testLounge(s){
  s.click('ss-tv-close');assert.equal(dialog.open,false);
  console.log('PASS: TV menu, external rounds, 15 questions, delayed reveals, background refresh and closing.');
 }
+async function testCarAccess(){
+ const pat=session('Pat'),nelson=session('Nelson');
+ await Promise.all([pat.refresh(),nelson.refresh()]);
+ assert.doesNotMatch(pat.run("viewName()"),/>Preview</);
+ const edit='data-act="ss-edit-car" data-id="ss-car-4"';
+ assert.ok(!pat.app.innerHTML.includes(edit));
+ assert.ok(nelson.app.innerHTML.includes(edit));
+ assert.ok(pat.app.innerHTML.includes('id="ss-rider-ss-car-4"'));
+ assert.match(pat.app.innerHTML,/Anyone can move passengers/);
+ nelson.click('ss-edit-car','ss-car-4');
+ nelson.fill('ss-label-ss-car-4','Rental SUV');
+ nelson.fill('ss-seats-ss-car-4','3');
+ nelson.fill('ss-drive-ss-car-4','All-wheel drive');
+ nelson.fill('ss-tires-ss-car-4','Winter tires');
+ nelson.submit('ss-car','ss-car-4');await nelson.flush();
+ assert.equal(blob.cars[4].label,'Rental SUV');
+ assert.equal(blob.cars[4].seats,3);
+ await pat.refresh();
+ const data=structuredClone(blob.cars);
+ data[4].seats=2;
+ assert.equal((await fetch('/api/plan',{method:'POST',body:JSON.stringify({version:blob.version,actor:'Pat',area:'cars',data})})).status,422);
+ pat.run("tripJoinCar('ss-car-4','Bea')");await pat.flush();
+ assert.deepEqual(blob.cars[4].riders,['Bea']);
+ pat.run("setTab('more');state.ui.hostForm=true");
+ await pat.run('openOrganizerFile({size:32,arrayBuffer:async()=>keyBytes})');
+ pat.run("setTab('cars')");
+ assert.ok(pat.app.innerHTML.includes(edit));
+ pat.run("setVehicleOption('ss-car-4','tires','All-weather tires')");await pat.flush();
+ await nelson.refresh();
+ assert.equal(nelson.run('currentEvent().cars[4].tires'),'All-weather tires');
+ assert.deepEqual(blob.cars[4].riders,['Bea']);
+ blob=null;
+ console.log('PASS: driver edits, passenger-only guest changes, organizer override, shared updates.');
+}
 async function test(){
+ await testCarAccess();
  const a=session('Pat'),b=session('Bea');
  await Promise.all([a.refresh(),b.refresh()]);
  assert.equal(blob,null);
  assert.equal(a.run('tripTeams(currentEvent()).length'),0);
- assert.equal(a.run('tripGames(currentEvent()).length'),23);
+ assert.equal(a.run('tripGames(currentEvent()).length'),15);
  assert.match(a.app.innerHTML,/All-wheel drive/);assert.doesNotMatch(b.app.innerHTML,/data-act="ss-vehicle"/);
  a.run("setVehicleOption('ss-car-0','drive','Two-wheel drive');setVehicleOption('ss-car-0','drive','All-wheel drive');setVehicleOption('ss-car-0','tires','Winter tires')");
  b.run("tripJoinCar('ss-car-0','Ali')");
@@ -263,6 +303,26 @@ async function test(){
  a.run("setTab('games');state.ui.hostForm=true");
  await a.run('openOrganizerFile({size:32,arrayBuffer:async()=>keyBytes})');
  assert.equal(a.run('tripHost()'),true);
+ assert.match(a.app.innerHTML,/15-game limit/);
+ assert.doesNotMatch(a.app.innerHTML,/ss-open-game/);
+ const saved=structuredClone(blob);
+ const oversized=JSON.parse(a.run('JSON.stringify(planSection(currentEvent(),"competition"))'));
+ oversized.games.push({id:'new',title:'Extra',kind:'Outdoor',note:''});
+ const over=await fetch('/api/plan',{method:'POST',headers:{Authorization:'Bearer '+key},
+   body:JSON.stringify({version:blob.version,actor:'Pat',area:'competition',data:oversized})});
+ assert.equal(over.status,422);assert.deepEqual(blob,saved);
+ a.fill('ss-game-title','Extra');a.run('tripAddGame()');await a.flush();
+ assert.deepEqual(blob,saved);
+ a.click('ss-delete-game','ss-game-3');await a.flush();
+ assert.equal(blob.competition.games.length,14);
+ assert.match(a.app.innerHTML,/ss-open-game/);
+ a.click('ss-open-game');a.fill('ss-game-title','Replacement');
+ a.fill('ss-game-kind','Outdoor');a.fill('ss-game-note','Test');a.submit('ss-game');await a.flush();
+ assert.equal(blob.competition.games.length,15);
+ assert.equal(blob.competition.games.at(-1).title,'Replacement');
+ assert.doesNotMatch(a.app.innerHTML,/ss-open-game/);
+ blob=saved;await a.refresh();
+ console.log('PASS: 15-game limit on client and server, unscored replacement, four TV games.');
  for(const name of ['Ali','Bea','Cory','Dara']){
   a.fields['ss-team-name-new']={value:'Team '+name};
   a.fields['ss-team-captain-new']={value:name};
@@ -278,7 +338,7 @@ async function test(){
  await b.refresh();assert.equal(b.run('tripScore(currentEvent(),currentEvent().teams[1].id)'),5);
  assert.ok(b.app.innerHTML.indexOf('Team Bea')<b.app.innerHTML.indexOf('Team Ali'));
  a.click('ss-undo-result','ss-game-0');await a.flush();assert.equal(blob.competition.scores.length,0);
- for(const id of ['ss-tv-quiz','ss-tv-time','ss-pair-egg','ss-party-fish']){
+ for(const id of ['ss-tv-quiz','ss-tv-song','ss-pair-egg','ss-party-fish']){
    await score([1,2,3,4],id);await b.refresh();
    assert.equal(b.run("currentEvent().scores[0].gameId"),id);
    assert.deepEqual(blob.competition.scores.map(s=>s.value),[5,3,2,1]);
