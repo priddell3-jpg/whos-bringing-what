@@ -897,6 +897,7 @@ function mergePlan(event,plan){
   const competition=plan.competition||makeSilverstarEvent();
   Object.assign(event,copyJSON(planSection(competition,"competition")));
   event.duplex=copyJSON(plan.duplex||[]);
+  event.lodging=copyJSON(plan.lodging||null);
   for(const field of sharedFields)event[field]=copyJSON(plan[field]);
 }
 function planLabel(){
@@ -913,12 +914,12 @@ async function syncPlan(force=false){
   lastPlanRead=Date.now();
   const serial=++nextRead;
   try{
-    const response=await fetch('/api/plan',{cache:'no-store',signal:AbortSignal.timeout(10000)});
+    const response=await fetch('/api/plan',{cache:'no-store',headers:adminFile?{Authorization:'Bearer '+adminFile}:{},redirect:'error',signal:AbortSignal.timeout(10000)});
     if(!response.ok)throw Error();
     const remote=await response.json();
     if(!remote.version||sharedFields.some(field=>remote[field]==null))throw Error();
     if(nextRead!==serial||pendingWrites)return;
-    const changed=planIssue||planState?.version!==remote.version;
+    const changed=planIssue||planState?.version!==remote.version||!!planState?.lodging?.paid!==!!remote.lodging?.paid;
     planState=remote;planIssue=false;
     if(changed){
       mergePlan(state.events.find(e=>e.id===SILVERSTAR_ID),remote);
@@ -935,7 +936,7 @@ function mutateCars(fn,opts){return mutateSection("cars",fn,opts);}
 function mutateCompetition(fn){return mutateSection("competition",fn);}
 function writePlan(ev,fn,opts){
   const area=opts.shared,actor=state.me,credential=adminFile;
-  const protectedArea=area==="rooms"||area==="competition";
+  const protectedArea=["rooms","competition","lodging"].includes(area);
   if(!planState||!actor||protectedArea&&!credential)return;
   const draft=opts.clear?.map(id=>[id,val(id)]),screen=draftKey();
   const snapshot=JSON.stringify(planSection(ev,area));
@@ -954,7 +955,7 @@ function writePlan(ev,fn,opts){
       const data=planSection(candidate,area);
       if(before===JSON.stringify(data))throw Error("conflict");
       const headers={"Content-Type":"application/json"};
-      if(credential&&(protectedArea||area==="cars"||area==="items"||area==="groceries"))headers.Authorization="Bearer "+credential;
+      if(credential)headers.Authorization="Bearer "+credential;
       const body=JSON.stringify({area,actor,version:planState.version,data});
       const response=await fetch("/api/plan",{method:"POST",headers,redirect:"error",
         body,keepalive:body.length<15000,signal:AbortSignal.timeout(12000)});
@@ -1283,11 +1284,25 @@ function settleUp(ev){
       owed.set(part.name,(owed.get(part.name)||0)+part.cents);
     }
   }
+  const lodging=ev.lodging;
+  const includeLodging=!!lodging?.split.length;
+  if(includeLodging){
+    total+=lodging.total;
+    paid.set(lodging.collector,(paid.get(lodging.collector)||0)+lodging.total);
+    for(const part of splitCents(lodging.total/100,lodging.split)){
+      owed.set(part.name,(owed.get(part.name)||0)+part.cents);
+    }
+    for(const guest of lodging.paid){
+      if(guest===lodging.collector)continue;
+      paid.set(guest,(paid.get(guest)||0)+lodging.deposit);
+      paid.set(lodging.collector,paid.get(lodging.collector)-lodging.deposit);
+    }
+  }
   const rows=[...new Set([...paid.keys(),...owed.keys()])].map(name=>{
     const p=paid.get(name)||0,o=owed.get(name)||0;
     return {name,paid:p/100,owed:o/100,bal:(p-o)/100};
   }).sort((a,b)=>b.bal-a.bal);
-  return {total:total/100,settledTotal:settledTotal/100,rows,count:exps.length};
+  return {total:total/100,settledTotal:settledTotal/100,rows,count:exps.length+Number(includeLodging)};
 }
 
 // Net all open bills before suggesting repayments.
@@ -2228,10 +2243,11 @@ function packGuide(){
   </details>`;
 }
 function weekendGuests(ev){
-  const guests=competitionRoster(ev);
-  return `<section class="trip-section"><div class="section-title"><h2>Guest list</h2><span>${guests.length} people</span></div>
+  const guests=competitionRoster(ev),open=openSpots(ev);
+  return `<section class="trip-section"><div class="section-title"><h2>Guest list</h2><span>${guests.length} people${open.length?" · "+open.length+" open":""}</span></div>
     <p class="trip-muted">If you’re listed, you’re all set. No RSVP needed.</p>
     <ul class="chips trip-roster">${guests.map(n=>'<li class="chip">'+esc(n)+esc(you(n))+'</li>').join("")}</ul>
+    ${open.length?'<p class="trip-muted">Open spots · '+open.map(esc).join(" and ")+'</p>':""}
     <details class="supply-group" id="optional-rsvp"><summary>RSVP <span>Optional</span></summary>${rsvpCard(ev)}</details>
   </section>`;
 }
@@ -2607,6 +2623,72 @@ function viewTodo(ev){
 }
 
 /* ---------- costs tab ---------- */
+function lodgingPanel(ev){
+  const bill=ev.lodging;
+  const people=competitionRoster(ev);
+  if(!bill){
+    if(!tripHost()||!people.includes(state.me))return "";
+    return `<form class="trip-card trip-form" data-form="ss-lodging">
+      <h2>Lodging deposits</h2><p class="trip-muted">Set up the house payment you’re collecting.</p>
+      <div class="row"><div class="field"><label class="fld" for="house-deposit">Deposit per person (CAD)</label>
+      <input id="house-deposit" type="number" min="0.01" step="0.01" required></div>
+      <div class="field"><label class="fld" for="house-total">Full lodging cost (CAD)</label>
+      <input id="house-total" type="number" min="0.01" step="0.01" required></div></div>
+      <p class="trip-muted">Booking payer and deposit recipient · ${esc(state.me)}</p>
+      <button class="btn primary" type="submit">Start tracking deposits</button></form>`;
+  }
+  const final=bill.split.length>0;
+  const section=`<section class="section" aria-label="Lodging deposits"><div class="section-head">
+    <h2>Lodging deposits</h2><span class="count">CAD</span></div><div class="trip-card">
+    <p class="trip-value">${money(bill.deposit/100)} per person</p>
+    <p class="trip-muted">${final?"Lodging is included in the balances below.":"Pay "+esc(bill.collector)+" for the house. The final difference will be settled with food and other shared costs."}</p>`;
+  if(!tripHost()||!Array.isArray(bill.paid))return section+"</div></section>";
+  const roster=final?bill.split:people;
+  const open=openSpots(ev);
+  const tracked=[...new Set([...roster,...bill.paid])];
+  const count=bill.paid.filter(n=>roster.includes(n)).length;
+  const rows=tracked.map(n=>{
+    const received=bill.paid.includes(n);
+    const status=received?"Paid":"Unpaid";
+    return `<div class="balrow"><div class="nm">${esc(n)}<span class="paid">${status}${roster.includes(n)?"":" · off roster"}</span></div>
+      <button class="btn sm" data-act="ss-lodging-${received?"undo":"paid"}" data-id="${esc(n)}"
+      aria-label="${received?"Undo payment for":"Mark paid for"} ${esc(n)}">${received?"Undo":"Mark paid"}</button></div>`;
+  }).join("");
+  return section+`<p><strong>${count} of ${roster.length} paid</strong> · ${money(bill.paid.length*bill.deposit/100)} recorded</p>
+    ${open.length?`<p class="trip-muted">Open spots · ${open.map(esc).join(" and ")}. They join the split when named in Bedrooms.</p>`:""}
+    <div class="panel">${rows}</div><p class="trip-muted">House total · ${money(bill.total/100)}.
+    ${final?"Final lodging split across "+roster.length+" people.":"At trip end, check Bedrooms for the final group. Each recorded deposit counts toward that guest’s balance."}</p>
+    <button class="btn sm" data-act="ss-lodging-${final?"reopen":"settle"}" ${!roster.length?"disabled":""}>
+    ${final?"Reopen lodging collection":"Include lodging in final balances"}</button></div></section>`;
+}
+function startLodging(){
+  const ev=currentEvent();
+  if(!tripHost()||!sharePlan||ev.lodging||!competitionRoster(ev).includes(state.me))return;
+  const amounts=["house-deposit","house-total"].map(id=>{
+    const raw=val(id);
+    return /^\d+(\.\d{1,2})?$/.test(raw)?Math.round(Number(raw)*100):0;
+  });
+  if(amounts.some(n=>n<=0||n>=1e9)){announce("Enter both amounts in Canadian dollars, to the nearest cent.");return;}
+  const [deposit,total]=amounts,collector=state.me;
+  mutateSection("lodging",e=>{if(!e.lodging)e.lodging={deposit,total,collector,paid:[],split:[]};});
+}
+function editLodging(ev,action,name){
+  if(!tripHost()||!Array.isArray(ev.lodging?.paid))return;
+  const guests=competitionRoster(ev);
+  if(action==="ss-lodging-settle"&&(!guests.length||!confirm("Include the house in final balances for "+guests.length+" people? Recorded deposits will be credited.")))return;
+  mutateSection("lodging",e=>{
+    const bill=e.lodging;
+    switch(action){
+      case "ss-lodging-paid":
+        if(competitionRoster(e).includes(name)&&!bill.paid.includes(name))bill.paid.push(name);
+        break;
+      case "ss-lodging-undo": bill.paid=bill.paid.filter(n=>n!==name);break;
+      case "ss-lodging-settle": bill.split=guests;break;
+      case "ss-lodging-reopen": bill.split=[];break;
+    }
+  });
+}
+
 function viewCosts(ev){
   const exps = expensesOf(ev);
   const su = settleUp(ev);
@@ -2715,7 +2797,7 @@ function viewCosts(ev){
       "</form>"
     : '<button type="button" class="btn primary block" data-act="toggle-exp" data-open="1" style="margin-top:8px">Add expense</button>';
 
-  return totals + '<div class="section">' + addBlock + '</div>' + balances + settle +
+  return (sharePlan?lodgingPanel(ev):"") + totals + '<div class="section">' + addBlock + '</div>' + balances + settle +
     '<section class="section" aria-labelledby="exp-h">' +
       '<div class="section-head"><h2 id="exp-h">Expenses</h2>' +
         '<span class="count">' + exps.length + (exps.length === 1 ? " item" : " items") + "</span></div>" +
@@ -2743,11 +2825,16 @@ async function openOrganizerFile(file){
     if(hash!==previewKeyHash)throw new Error();
     if(who!==state.me || !state.ui.hostForm || !["more","games"].includes(state.tab))return;
     if(sharePlan)adminFile=String.fromCharCode(...new Uint8Array(bytes));
-    organizer=true;state.ui.hostForm=false;render();announce("Organizer tools unlocked on this tab.");
+    organizer=true;state.ui.hostForm=false;
+    if(sharePlan)await syncPlan(true);
+    render();announce("Organizer tools unlocked on this tab.");
   }catch{announce("That file didn’t unlock organizer tools.");}
 }
 function lockOrganizer(){
   adminFile='';
+  for(const record of [planState,currentEvent()]){
+    if(record?.lodging&&!record.lodging.split.length)delete record.lodging.paid;
+  }
   if(organizer){
     try{for(const tab of TAB_KEYS)sessionStorage.removeItem(draftPrefix+JSON.stringify([state.currentId,state.me,tab,true]));}catch{}
   }
@@ -3077,7 +3164,7 @@ function duplexPanel(ev){
     <div class="arrival-block">
       <h3>When you arrive</h3>
       <p><strong>Parking</strong> · Six spots total. Each side fits two cars nose to tail in the garage and one in the driveway. First in, pull as far left as you can to leave room for everyone.</p>
-      <p><strong>Ski room</strong> · Bring your gear inside overnight so it’s warm in the morning. With 22 of us, please keep everything together and leave room for others.</p>
+      <p><strong>Ski room</strong> · Bring your gear inside overnight so it’s warm in the morning. Please keep everything together and leave room for others.</p>
     </div>
   </section>`;
 }
@@ -3141,7 +3228,7 @@ function tripVehicleForm(car){
     '<button class="btn quiet" type="button" data-act="ss-cancel-form">Cancel</button></div></form>';
 }
 function passengerNames(ev){
-  const names=[...(sharePlan?[...feedback.rooms,...tripRooms(ev)]:tripRooms(ev)).flatMap(tripRoomPeople),...(sharePlan?[]:attendeesOf(ev).map(a=>a?.name)),
+  const names=[...competitionRoster(ev),
     ...tripCars(ev).flatMap(c=>tripRiders(c))];
   return names.filter((n,i)=>n && !names.slice(0,i).some(x=>sameName(x,n)) &&
     !tripCars(ev).some(c=>sameName(c.driver,n))).sort((a,b)=>a.localeCompare(b));
@@ -3330,9 +3417,10 @@ function tripSaveRoom(id){
   }
   announce("Bedroom saved");
 }
+function openSpots(ev){return tripRooms(ev).flatMap(tripRoomPeople).filter(n=>/\(TBD\)$/i.test(n));}
 function competitionRoster(ev){
-  return [...(sharePlan?[...feedback.rooms,...tripRooms(ev)]:tripRooms(ev)).flatMap(tripRoomPeople),...(sharePlan?[]:attendeesOf(ev).map(a=>a?.name))]
-    .filter((n,i,list)=>n&&!list.slice(0,i).some(other=>sameName(n,other))).sort((a,b)=>a.localeCompare(b));
+  return [...tripRooms(ev).flatMap(tripRoomPeople),...(sharePlan?[]:attendeesOf(ev).map(a=>a?.name))]
+    .filter((n,i,list)=>n&&(!sharePlan||!/\(TBD\)$/i.test(n))&&!list.slice(0,i).some(other=>sameName(n,other))).sort((a,b)=>a.localeCompare(b));
 }
 function teamPeople(team){
   return [team.captain,...(team.members||[])].filter((n,i,list)=>n&&!list.slice(0,i).some(x=>sameName(n,x)));
@@ -3706,6 +3794,7 @@ document.addEventListener("click",e=>{
   const a=el.dataset.act,id=el.dataset.id,ev=currentEvent();
   if(sharePlan&&a==="ss-refresh"){syncPlan(true);return;}
   if(!ev||!tripIsSilverstar(ev))return;
+  if(a.startsWith("ss-lodging-")){editLodging(ev,a,id);return;}
   if(a.startsWith("ss-tv-")){showTv(a.slice("ss-tv-".length),id);return;}
   if(sharePlan&&a.startsWith("ss-food-"))groceryAction(ev,id,a.slice("ss-food-".length));
   else if(a==="ss-publish")publishPrevious(ev,id);
@@ -3866,6 +3955,7 @@ document.addEventListener("submit", e => {
     case "travel":       saveTravel(); break;
     case "comment":      addComment(form.dataset.kind, form.dataset.id); break;
     case "idea":         addIdea(); break;
+    case "ss-lodging":   startLodging(); break;
     case "expense":      addExpense(); break;
   }
 });

@@ -376,7 +376,57 @@ async function testCosts(){
  assert.deepEqual(check([all,{...subset,settled:true}]).rows,full.rows);
  console.log('PASS: full roster without RSVP, 22-way cents, excluded payer, subsets, net repayments and settlement.');
 }
+async function testDeposits(){
+ const guest=session('Bea'),host=session('Pat');
+ const live=['Pat','Bea',...Array.from({length:18},(_,i)=>'Camper '+i)];
+ const open=['Guest A (TBD)','Guest B (TBD)'];
+ blob={version:'initial',rooms:[{...rooms[0],people:[...live,...open]}]};
+ await Promise.all([host.refresh(),guest.refresh()]);
+ host.run("setTab('more');state.ui.hostForm=true");
+ await host.run('openOrganizerFile({size:32,arrayBuffer:async()=>keyBytes})');
+ for(const user of [host,guest])user.run("setTab('costs')");
+ assert.deepEqual(JSON.parse(host.run('JSON.stringify(competitionRoster(currentEvent()).sort())')),live.slice().sort());
+ assert.match(host.run('weekendGuests(currentEvent())'),/20 people · 2 open/);
+ assert.doesNotMatch(host.run('passengerNames(currentEvent()).join()'),/TBD|Cory/);
+ host.fill('house-deposit','305');host.fill('house-total','6600.04');
+ host.submit('ss-lodging');await host.flush();
+ assert.deepEqual(blob.lodging,{deposit:30500,total:660004,collector:'Pat',paid:[],split:[]});
+ assert.match(host.app.innerHTML,/0 of 20 paid/);
+ host.click('ss-lodging-paid','Bea');await host.flush();await guest.refresh();
+ assert.deepEqual(blob.lodging.paid,['Bea']);
+ assert.doesNotMatch(guest.app.innerHTML,/Mark paid|Undo payment/);
+ assert.equal(guest.run('currentEvent().lodging.paid'),undefined);
+ assert.match(guest.app.innerHTML,/\$305 per person/);
+ assert.equal(guest.run('settleUp(currentEvent()).count'),0);
+ const edit=(version,area,data,organizer=false)=>fetch('/api/plan',{method:'POST',
+   headers:organizer?{Authorization:'Bearer '+key}:{},body:JSON.stringify({version,area,data,actor:'Pat'})});
+ assert.equal((await edit(blob.version,'lodging',blob.lodging)).status,403);
+ const conflict=await edit('old','tasks',[]);assert.equal(conflict.status,409);
+ assert.equal((await conflict.json()).lodging.paid,undefined);
+ assert.equal((await edit(blob.version,'lodging',{...blob.lodging,paid:open},true)).status,422);
+ host.click('ss-lodging-undo','Bea');await host.flush();assert.deepEqual(blob.lodging.paid,[]);
+ host.click('ss-lodging-paid','Bea');await host.flush();
+ host.click('ss-lodging-settle');await host.flush();await guest.refresh();
+ assert.equal(blob.lodging.split.length,20);
+ const balance=(session,name)=>session.run('settleUp(currentEvent()).rows.find(r=>r.name==='+JSON.stringify(name)+').bal');
+ assert.ok([-25,-25.01].includes(balance(guest,'Bea')));
+ guest.fill('ex-title','Food');guest.fill('ex-amount','10');guest.submit('expense');await guest.flush();
+ assert.ok([-20,-20.01].includes(balance(guest,'Bea')));
+ const summary=JSON.parse(guest.run('JSON.stringify(settleUp(currentEvent()))'));
+ assert.equal(summary.total,6610.04);
+ assert.equal(summary.rows.reduce((sum,r)=>sum+Math.round(r.bal*100),0),0);
+ await host.refresh();host.click('ss-lodging-reopen');await host.flush();
+ const updated=[{...rooms[0],people:live.filter(n=>n!=='Bea').concat(['New Guest',...open])}];
+ assert.equal((await edit(blob.version,'rooms',updated,true)).status,200);await host.refresh();
+ assert.match(host.app.innerHTML,/Paid · off roster/);
+ host.click('ss-lodging-settle');await host.flush();await guest.refresh();
+ assert.equal(balance(guest,'Bea'),310);
+ assert.equal(blob.lodging.split.includes('New Guest'),true);
+ blob=null;
+ console.log('PASS: current roster, open beds, organizer receipts, undo, privacy, final splits, food and retained credits.');
+}
 async function test(){
+ await testDeposits();
  await testCosts();
  await testCarAccess();
  const a=session('Pat'),b=session('Bea');

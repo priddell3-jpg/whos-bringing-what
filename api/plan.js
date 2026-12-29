@@ -60,7 +60,7 @@ function validCompetition(data,people){
   });
 }
 // Publish only the selected section. The organizer file and browser session never enter the plan.
-const areas=['cars','competition','rooms','items','gearRequests','attendees','travel','tasks','ideas','expenses','groceries','duplex'];
+const areas=['cars','competition','rooms','items','gearRequests','attendees','travel','tasks','ideas','expenses','groceries','duplex','lodging'];
 const record=v=>!!v&&typeof v==='object'&&!Array.isArray(v);
 const person=n=>text(n,60)&&n.trim()===n&&n!==''&&!(n in Object.prototype);
 const names=(xs,max=80)=>Array.isArray(xs)&&xs.length<=max&&xs.every(person)&&unique(xs.map(clean));
@@ -159,6 +159,25 @@ function validGroceries(next,old,actor,admin){
   }))return false;
   return unique(next.map(r=>clean(r.title).replace(/\s+/g,' ')));
 }
+function validLodging(data,plan){
+  if(!record(data)||!allowed(data,['deposit','total','collector','paid','split'])||
+    ![data.deposit,data.total].every(n=>Number.isSafeInteger(n)&&n>0&&n<1e9)||
+    !person(data.collector)||!names(data.paid)||!names(data.split))return false;
+  const confirmed=plan.rooms.flatMap(room=>room.people).filter(n=>!/\(TBD\)$/i.test(n));
+  const prior=plan.lodging;
+  if(!prior&&!confirmed.includes(data.collector))return false;
+  if(prior&&['deposit','total','collector'].some(k=>prior[k]!==data[k]))return false;
+  // Keep a received deposit even if its guest later gives up the bed.
+  if(data.paid.some(n=>!confirmed.includes(n)&&!prior?.paid.includes(n)))return false;
+  return !data.split.length||same(data.split,prior?.split)||
+    (data.split.length===confirmed.length&&confirmed.every(n=>data.split.includes(n)));
+}
+function visiblePlan(plan,admin){
+  const lodging=plan.lodging;
+  if(admin||!lodging||lodging.split.length)return plan;
+  const {paid,...summary}=lodging;
+  return {...plan,lodging:summary};
+}
 function validSection({area,data,actor},plan,admin){
   const old=plan[area];
   // The organizer supplies only two destination labels and street addresses.
@@ -167,9 +186,10 @@ function validSection({area,data,actor},plan,admin){
     data.every(d=>record(d)&&allowed(d,['name','street'])&&person(d.name)&&
       text(d.street,80)&&/^\d{1,6} [\p{L}\d .'-]+$/u.test(d.street))&&
     unique(data.map(d=>clean(d.name)))&&unique(data.map(d=>clean(d.street)));
+  if(area==='lodging')return admin&&validLodging(data,plan);
   if(area==='rooms')return admin&&validRooms(data);
   if(area==='competition'||area==='cars'){
-    const people=new Set([...roster(),...plan.rooms].flatMap(r=>r.people));
+    const people=new Set(plan.rooms.flatMap(r=>r.people).filter(n=>!/\(TBD\)$/i.test(n)));
     // Removing a temporary bed must not invalidate an existing car or team.
     for(const car of plan.cars)for(const n of [car.driver,...car.riders])people.add(n);
     for(const team of plan.competition?.teams||[])for(const n of [...team.members,team.captain])if(n)people.add(n);
@@ -235,20 +255,21 @@ module.exports=async function handler(req,res){
       if(req.headers['sec-fetch-site']&&req.headers['sec-fetch-site']!=='same-origin')return reject(403,'Use the trip page.');
       return await packing(req,res,req.headers['x-trip-pack']||'');
     }
-    if(req.method==='GET')return res.status(200).json((await read()).plan);
+    const admin=isHost(req);
+    const sendPlan=(status,plan)=>res.status(status).json(visiblePlan(plan,admin));
+    if(req.method==='GET')return sendPlan(200,(await read()).plan);
     if(!/^application\/json\b/i.test(req.headers['content-type']||'')||
       (req.headers['sec-fetch-site']&&req.headers['sec-fetch-site']!=='same-origin'))return reject(403,'Use the trip page.');
     const body=req.body;
     if(!record(body)||!areas.includes(body.area)||!person(body.actor)||Buffer.byteLength(JSON.stringify(body))>350000)
       return reject(400,'Invalid update.');
-    const admin=isHost(req);
-    if(['competition','rooms','duplex'].includes(body.area)&&!admin)return reject(403,'Organizer access required.');
+    if(['competition','rooms','duplex','lodging'].includes(body.area)&&!admin)return reject(403,'Organizer access required.');
     if(!text(body.version))return reject(400,'Missing trip version.');
     // Read the storage API's version before reading the body. The delivery
     // response's HTTP ETag can differ from the one expected by conditional PUT.
     const etag=body.version==='start'?null:(await head(name,options)).etag;
     const {plan}=await read();
-    if(body.version!==plan.version)return res.status(409).json(plan);
+    if(body.version!==plan.version)return sendPlan(409,plan);
     if(plan.version!=='start'&&!etag)throw Error('Missing write precondition');
     let valid=false;
     try{valid=validSection(body,plan,admin);}catch{}
@@ -260,11 +281,11 @@ module.exports=async function handler(req,res){
     }catch(err){
       if(err instanceof BlobPreconditionFailedError||!etag){
         const fresh=await read();
-        if(fresh.plan.version!==plan.version)return res.status(409).json(fresh.plan);
+        if(fresh.plan.version!==plan.version)return sendPlan(409,fresh.plan);
       }
       throw err;
     }
-    return res.status(200).json(next);
+    return sendPlan(200,next);
   }catch(error){
     console.error('Plan storage failed',error.constructor?.name||error.name);
     return reject(503,'Could not reach trip storage.');
