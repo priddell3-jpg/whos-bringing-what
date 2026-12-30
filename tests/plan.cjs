@@ -38,12 +38,20 @@ require.cache[require.resolve('@vercel/blob')]={loaded:true,exports:{
 const handler=require('../api/plan.js');
 async function fetch(url,opts={}){
  assert.ok(['/api/plan','/api/plan?packing=1'].includes(url));
- let status=200,data;
- const req={query:url.includes('?')?{packing:'1'}:{},method:opts.method||'GET',headers:{'x-trip-pack':opts.headers?.['X-Trip-Pack'],'content-type':'application/json',authorization:opts.headers?.Authorization},body:opts.body&&JSON.parse(opts.body)};
- await handler(req,{status(n){status=n;return this},setHeader(){},json(d){data=structuredClone(d)}});
- return {status,ok:status===200,json:async()=>data};
+ let status=200,data,cookie;
+ const req={query:url.includes('?')?{packing:'1'}:{},method:opts.method||'GET',headers:{cookie:opts.headers?.Cookie,'x-trip-name':opts.headers?.['X-Trip-Name'],'x-trip-pack':opts.headers?.['X-Trip-Pack'],'content-type':'application/json',authorization:opts.headers?.Authorization},body:opts.body&&JSON.parse(opts.body)};
+ await handler(req,{status(n){status=n;return this},setHeader(k,v){if(k==='Set-Cookie')cookie=v;},json(d){data=structuredClone(d)}});
+ return {status,cookie,ok:status===200,json:async()=>data};
 }
-function session(who){
+function session(who,jar={}){
+ const browserFetch=async(url,opts={})=>{
+   const result=await fetch(url,{...opts,headers:{...opts.headers,Cookie:jar.cookie}});
+   if(result.cookie){
+     assert.match(result.cookie,/Path=\/; Secure; HttpOnly; SameSite=Strict/);
+     jar.cookie=result.cookie.split(';')[0];
+   }
+   return result;
+ };
  const app={},fields={},events={},messages=[];let timer;
  const store=()=>{const m=new Map();return {setItem:(k,v)=>m.set(k,v),getItem:k=>m.get(k),get length(){return m.size},removeItem:k=>m.delete(k),key:i=>[...m.keys()][i]}};
  const doc={getElementById:id=>id==='app'?app:fields[id],querySelectorAll:q=>q.startsWith('#ex-split')?['Pat','Bea'].map(name=>({checked:true,dataset:{name}})):[],body:{classList:{toggle(){}}},
@@ -51,7 +59,7 @@ function session(who){
  const context=vm.createContext({window:{WBW_FEEDBACK:{rooms,sharedPlan:true},addEventListener(){},scrollTo(){}},
   console,document:doc,crypto:webcrypto,confirm:()=>true,location:{pathname:'/',hash:''},Date,URL,
   localStorage:store(),sessionStorage:store(),keyBytes:Uint8Array.from(Buffer.from(key)).buffer,
-  fetch,setInterval(fn){timer=fn},AbortSignal,messages});
+  fetch:browserFetch,setInterval(fn){timer=fn},AbortSignal,messages});
  const run=s=>vm.runInContext(s,context);
  run(script);run("toast=(msg)=>messages.push(msg);submitName("+JSON.stringify(who)+");setTab('cars')");
  return {run,fields,app,messages,flush:()=>run('writeQueue'),refresh:()=>run('syncPlan(true)'),
@@ -452,14 +460,58 @@ async function testTransferContacts(){
  await save(a,'','');assert.deepEqual(blob.transferContacts.map(c=>c.name),['Pat']);
  blob.lodging={deposit:10000,total:45000,paid:[],split:[],collector:'Pat'};blob.version='with-lodging';
  await b.refresh();assert.match(b.app.innerHTML,/E-transfer · pat@example.test/);
- assert.match(b.app.innerHTML,/Sign in to edit the booking payer/);
+ assert.match(b.app.innerHTML,/id="transfer-phone"/);assert.match(b.app.innerHTML,/Payment roster/);
  await save(b,'edited@example.test','');assert.equal(blob.transferContacts[0].email,'pat@example.test');
  b.run("setTab('more');state.ui.hostForm=true");await b.run('openOrganizerFile({size:32,arrayBuffer:async()=>keyBytes})');
  b.run("setTab('costs')");await save(b,'edited@example.test','');assert.equal(blob.transferContacts[0].email,'edited@example.test');
  blob=null;
  console.log('PASS: optional contact fields, edits, removal, device ownership, collector access, concurrency and recipient display.');
 }
+async function testOrganizerDevices(){
+ const jar={},phoneJar={};
+ const host=session('Pat',jar);
+ blob={version:'initial',rooms,lodging:{total:30000,deposit:10000,collector:'Pat',paid:[],split:[]}};
+ await host.refresh();host.run("setTab('more')");
+ assert.match(host.app.innerHTML,/id="transfer-phone"/);
+ host.click('host-open');
+ assert.match(host.app.innerHTML,/One-time code/);
+ await host.run('openOrganizerFile({size:32,arrayBuffer:async()=>keyBytes})');
+ await host.run('changeOrganizerAccess("remember")');
+ assert.equal(host.run('planState.organizerSession'),true);
+ assert.equal(blob.organizerSession,undefined);
+ const restored=session('Pat',jar);
+ await restored.refresh();restored.run("setTab('costs')");
+ assert.equal(restored.run("adminFile"),'');assert.equal(restored.run("tripHost()"),true);
+ assert.match(restored.app.innerHTML,/Mark paid for Bea/);
+ restored.click('ss-lodging-paid','Bea');await restored.flush();assert.deepEqual(blob.lodging.paid,['Bea']);
+ restored.fill('transfer-phone','604-555-0100');restored.fill('transfer-email','');restored.submit('transfer-contact');
+ await restored.flush();assert.equal(blob.transferContacts[0].phone,'604-555-0100');
+ const guest=session('Bea',jar);await guest.refresh();guest.run("setTab('costs')");
+ assert.equal(guest.run('tripHost()'),false);assert.match(guest.app.innerHTML,/Payment roster/);
+ assert.doesNotMatch(guest.app.innerHTML,/Mark paid for/);
+ assert.match(guest.app.innerHTML,/id="transfer-phone"/);
+ await restored.run('changeOrganizerAccess("invite")');
+ const code=restored.run('organizerCode');assert.match(code,/^[A-F0-9]{4}(-[A-F0-9]{4}){3}$/);
+ const publicPlan=await (await fetch('/api/plan')).json();
+ assert.equal(publicPlan.organizerAccess,undefined);assert.equal(publicPlan.pairingCode,undefined);
+ const wrong=session('Bea');await wrong.refresh();wrong.fill('host-code',code);await wrong.run('changeOrganizerAccess("redeem")');
+ assert.equal(wrong.run('tripHost()'),false);
+ const phone=session('Pat',phoneJar);await phone.refresh();phone.fill('host-code',code);await phone.run('changeOrganizerAccess("redeem")');
+ assert.equal(phone.run('tripHost()'),true);assert.equal(blob.organizerAccess.invitation,null);
+ const replay=session('Pat');await replay.refresh();replay.fill('host-code',code);await replay.run('changeOrganizerAccess("redeem")');
+ assert.equal(replay.run('tripHost()'),false);assert.equal(blob.organizerAccess.devices.length,2);
+ const later=session('Pat',phoneJar);await later.refresh();assert.equal(later.run('tripHost()'),true);
+ await later.run('changeOrganizerAccess("forget")');
+ assert.equal(blob.organizerAccess.devices.length,1);
+ assert.equal(later.run('tripHost()'),false);assert.equal(later.run('currentEvent().lodging.paid'),undefined);
+ await restored.run('changeOrganizerAccess("invite")');const expired=restored.run('organizerCode');
+ blob.organizerAccess.invitation.until=Date.now()-1000;replay.fill('host-code',expired);
+ await replay.run('changeOrganizerAccess("redeem")');assert.equal(replay.run('tripHost()'),false);
+ blob=null;
+ console.log('PASS: visible contact and roster, remembered organizer, two-device pairing, expiry, sign-out, and guest access.');
+}
 async function test(){
+ await testOrganizerDevices();
  await testTransferContacts();
  await testDeposits();
  await testCosts();

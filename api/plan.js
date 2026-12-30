@@ -1,5 +1,5 @@
 const {get,head,put,BlobPreconditionFailedError}=require('@vercel/blob');
-const {randomUUID,createHash,timingSafeEqual}=require('node:crypto');
+const {randomUUID,randomBytes,createHash,timingSafeEqual}=require('node:crypto');
 const {gunzipSync}=require('node:zlib');
 const name='silverstar-2027/plan.json';
 const options={access:'private',storeId:process.env.SSPLAN_STORE_ID};
@@ -14,6 +14,45 @@ function isHost(req){
   const html=gunzipSync(Buffer.from(process.env.SILVERSTAR_FEEDBACK_HTML,'base64')).toString();
   const expected=html.match(/const previewKeyHash="([a-f0-9]{64})"/)?.[1];
   return !!expected&&timingSafeEqual(Buffer.from(expected,'hex'),createHash('sha256').update(key).digest());
+}
+const deviceCookie='__Host-ss-organizer';
+const deviceLifetime=60*24*60*60*1000;
+const fingerprint=value=>createHash('sha256').update(value).digest('hex');
+function rememberedDevice(req,plan){
+  const token=/(?:^|;\s*)__Host-ss-organizer=([0-9a-f]{64})(?:;|$)/.exec(req.headers.cookie||'')?.[1];
+  if(!token)return null;
+  const hash=fingerprint(token);
+  return plan.organizerAccess?.devices.find(d=>d.until>Date.now()&&d.hash===hash&&
+    encodeURIComponent(d.name)===req.headers['x-trip-name']&&(!req.body||d.name===req.body.actor));
+}
+function changeAccess(req,plan,admin,device){
+  const {actor,data}=req.body,now=Date.now();
+  if(!record(data)||!allowed(data,['action','code']))return {status:422};
+  let devices=(plan.organizerAccess?.devices||[]).filter(d=>d.until>now);
+  let invitation=plan.organizerAccess?.invitation||null;
+  let cookie,code,remembered=!!device;
+  if(data.action==='redeem'){
+    if(!invitation||invitation.name!==actor||invitation.until<=now||typeof data.code!=='string'||
+      !/^[A-F0-9]{16}$/.test(data.code)||fingerprint(data.code)!==invitation.hash)return {status:403};
+    invitation=null;
+  }else if(!admin)return {status:403};
+  switch(data.action){
+    case 'remember':
+    case 'redeem': {
+      const token=randomBytes(32).toString('hex');
+      if(device)devices=devices.filter(d=>d.hash!==device.hash);
+      devices.push({name:actor,hash:fingerprint(token),until:now+deviceLifetime});
+      cookie=token;remembered=true;break;
+    }
+    case 'invite':
+      code=randomBytes(8).toString('hex').toUpperCase();
+      invitation={name:actor,hash:fingerprint(code),until:now+600000};break;
+    case 'forget':
+      devices=devices.filter(d=>d.hash!==device?.hash);
+      invitation=null;cookie='';remembered=false;break;
+    default:return {status:422};
+  }
+  return {value:{devices,invitation},cookie,code,remembered};
 }
 function startingCars(){
   return ['Pat','Jer','Thomas','Jonah','Nelson'].map((driver,i)=>({id:'ss-car-'+i,driver,
@@ -60,7 +99,7 @@ function validCompetition(data,people){
   });
 }
 // Publish only the selected section. The organizer file and browser session never enter the plan.
-const areas=['cars','competition','rooms','items','gearRequests','attendees','travel','tasks','ideas','expenses','groceries','duplex','lodging','transferContacts'];
+const areas=['cars','competition','rooms','items','gearRequests','attendees','travel','tasks','ideas','expenses','groceries','duplex','lodging','transferContacts','organizerAccess'];
 const record=v=>!!v&&typeof v==='object'&&!Array.isArray(v);
 const person=n=>text(n,60)&&n.trim()===n&&n!==''&&!(n in Object.prototype);
 const names=(xs,max=80)=>Array.isArray(xs)&&xs.length<=max&&xs.every(person)&&unique(xs.map(clean));
@@ -174,6 +213,7 @@ function validLodging(data,plan){
 }
 function visiblePlan(plan,admin){
   const result={...plan};
+  delete result.organizerAccess;
   if(plan.transferContacts){
     result.transferContacts=plan.transferContacts.map(({name,email,phone})=>({name,email,phone}));
   }
@@ -278,24 +318,39 @@ module.exports=async function handler(req,res){
       if(req.headers['sec-fetch-site']&&req.headers['sec-fetch-site']!=='same-origin')return reject(403,'Use the trip page.');
       return await packing(req,res,req.headers['x-trip-pack']||'');
     }
-    const admin=isHost(req);
-    const sendPlan=(status,plan)=>res.status(status).json(visiblePlan(plan,admin));
+    const fileHost=isHost(req);
+    const sendPlan=(status,plan,access)=>{
+      const remembered=access?access.remembered:!!rememberedDevice(req,plan);
+      const result=visiblePlan(plan,fileHost||remembered);
+      if(remembered)result.organizerSession=true;
+      if(access?.code)result.pairingCode=access.code;
+      if(access?.cookie!==undefined){
+        res.setHeader('Set-Cookie',deviceCookie+'='+access.cookie+'; Path=/; Secure; HttpOnly; SameSite=Strict; Max-Age='+(access.cookie?deviceLifetime/1000:0));
+      }
+      return res.status(status).json(result);
+    };
     if(req.method==='GET')return sendPlan(200,(await read()).plan);
     if(!/^application\/json\b/i.test(req.headers['content-type']||'')||
       (req.headers['sec-fetch-site']&&req.headers['sec-fetch-site']!=='same-origin'))return reject(403,'Use the trip page.');
     const body=req.body;
     if(!record(body)||!areas.includes(body.area)||!person(body.actor)||Buffer.byteLength(JSON.stringify(body))>350000)
       return reject(400,'Invalid update.');
-    if(['competition','rooms','duplex','lodging'].includes(body.area)&&!admin)return reject(403,'Organizer access required.');
     if(!text(body.version))return reject(400,'Missing trip version.');
     // Read the storage API's version before reading the body. The delivery
     // response's HTTP ETag can differ from the one expected by conditional PUT.
     const etag=body.version==='start'?null:(await head(name,options)).etag;
     const {plan}=await read();
+    const device=rememberedDevice(req,plan);
+    const admin=fileHost||!!device;
+    if(['competition','rooms','duplex','lodging'].includes(body.area)&&!admin)return reject(403,'Organizer access required.');
     if(body.version!==plan.version)return sendPlan(409,plan);
     if(plan.version!=='start'&&!etag)throw Error('Missing write precondition');
-    let update=body.data;
-    if(body.area==='transferContacts'){
+    let update=body.data,access;
+    if(body.area==='organizerAccess'){
+      access=changeAccess(req,plan,admin,device);
+      if(access.status)return reject(access.status,'Check your organizer sign-in.');
+      update=access.value;
+    }else if(body.area==='transferContacts'){
       const result=updateTransferContact(req,plan,admin);
       if(result.status)return reject(result.status,'Check the transfer contact or editing device.');
       update=result.entries;
@@ -315,7 +370,7 @@ module.exports=async function handler(req,res){
       }
       throw err;
     }
-    return sendPlan(200,next);
+    return sendPlan(200,next,access);
   }catch(error){
     console.error('Plan storage failed',error.constructor?.name||error.name);
     return reject(503,'Could not reach trip storage.');

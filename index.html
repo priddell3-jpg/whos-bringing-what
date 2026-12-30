@@ -918,13 +918,14 @@ async function syncPlan(force=false){
   lastPlanRead=Date.now();
   const serial=++nextRead;
   try{
-    const response=await fetch('/api/plan',{cache:'no-store',headers:adminFile?{Authorization:'Bearer '+adminFile}:{},redirect:'error',signal:AbortSignal.timeout(10000)});
+    const response=await fetch('/api/plan',{cache:'no-store',headers:organizerHeaders(state.me,adminFile),redirect:'error',signal:AbortSignal.timeout(10000)});
     if(!response.ok)throw Error();
     const remote=await response.json();
     if(!remote.version||sharedFields.some(field=>remote[field]==null))throw Error();
     if(nextRead!==serial||pendingWrites)return;
-    const changed=planIssue||planState?.version!==remote.version||!!planState?.lodging?.paid!==!!remote.lodging?.paid;
-    planState=remote;planIssue=false;
+    const restored=!!adminFile||remote.organizerSession===true;
+    const changed=organizer!==restored||planIssue||planState?.version!==remote.version||!!planState?.lodging?.paid!==!!remote.lodging?.paid;
+    organizer=restored;planState=remote;planIssue=false;
     if(changed){
       mergePlan(state.events.find(e=>e.id===SILVERSTAR_ID),remote);
       backgroundRender();
@@ -941,7 +942,7 @@ function mutateCompetition(fn){return mutateSection("competition",fn);}
 function writePlan(ev,fn,opts){
   const area=opts.shared,actor=state.me,credential=adminFile;
   const protectedArea=["rooms","competition","lodging"].includes(area);
-  if(!planState||!actor||protectedArea&&!credential)return;
+  if(!planState||!actor||protectedArea&&!credential&&!planState.organizerSession)return;
   const contactEdit=area==="transferContacts";
   let contactKey;
   if(contactEdit){
@@ -963,8 +964,7 @@ function writePlan(ev,fn,opts){
       fn(candidate);
       const data=planSection(candidate,area);
       if(before===JSON.stringify(data))throw Error("conflict");
-      const headers={"Content-Type":"application/json"};
-      if(credential)headers.Authorization="Bearer "+credential;
+      const headers={"Content-Type":"application/json",...organizerHeaders(actor,credential)};
       let payload=data;
       if(contactEdit){
         headers["X-Trip-Pack"]=contactKey;
@@ -2648,18 +2648,14 @@ function transferDetails(ev,name){
 function transferForm(ev){
   const me=state.me,entry=ev.transferContacts?.find(c=>c.name===me);
   if(!entry&&!competitionRoster(ev).includes(me))return "";
-  if(ev.lodging?.collector===me&&!tripHost()){
-    return '<section class="section trip-card"><h2>Your e-transfer contact</h2><p class="trip-muted">Sign in to edit the booking payer’s optional email and phone.</p><button type="button" class="btn sm" data-act="ss-transfer-sign-in">Organizer sign-in</button></section>';
-  }
-  return `<section class="section"><details class="trip-card supply-group" id="transfer-form">
-    <summary>Your e-transfer contact <span>Optional</span></summary>
+  return `<section class="section trip-card" id="transfer-form"><h2>Your e-transfer contact</h2>
     <form data-form="transfer-contact" class="trip-form">
-    <p class="trip-muted">Save either field or both for ${esc(me)}. Anyone with the trip link can see saved details for repayments. Clear both fields and save to remove them.</p>
-    <div class="row"><div class="field"><label class="fld" for="transfer-email">Email (optional)</label>
-    <input id="transfer-email" type="email" maxlength="254" autocomplete="off" value="${esc(entry?.email)}"></div>
-    <div class="field"><label class="fld" for="transfer-phone">Phone (optional)</label>
-    <input id="transfer-phone" type="tel" maxlength="32" autocomplete="off" value="${esc(entry?.phone)}"></div></div>
-    <button type="submit" class="btn sm">Save transfer contact</button></form></details></section>`;
+    <div class="row"><div class="field"><label class="fld" for="transfer-phone">Phone (optional)</label>
+    <input id="transfer-phone" type="tel" maxlength="32" autocomplete="tel" value="${esc(entry?.phone)}"></div>
+    <div class="field"><label class="fld" for="transfer-email">Email (optional)</label>
+    <input id="transfer-email" type="email" maxlength="254" autocomplete="email" value="${esc(entry?.email)}"></div></div>
+    <p class="trip-muted">Anyone with the trip link can see the contact you save. Clear both fields to remove it.</p>
+    <button type="submit" class="btn sm">Save contact</button></form></section>`;
 }
 function saveTransferContact(){
   const ev=currentEvent(),actor=state.me;
@@ -2668,6 +2664,10 @@ function saveTransferContact(){
   if(email&&!/^[^\s@<>]+@[^\s@<>]+\.[^\s@<>]+$/u.test(email)){announce("Check your email address.");return;}
   if(phone&&(!/^\+?[\d(). -]+$/.test(phone)||!/^\d{7,15}$/.test(phone.replace(/\D/g,"")))){
     announce("Enter a phone number with 7 to 15 digits.");return;
+  }
+  if(actor===ev.lodging?.collector&&!tripHost()){
+    state.ui.hostForm=true;render();focusEl("host-code");
+    announce("Sign in once on this browser to save the booking payer’s contact.");return;
   }
   const original=ev.transferContacts.find(c=>c.name===actor);
   if((original?.email||"")===email&&(original?.phone||"")===phone){announce("Contact is up to date.");return;}
@@ -2697,9 +2697,14 @@ function lodgingPanel(ev){
     <h2>Lodging deposits</h2><span class="count">CAD</span></div><div class="trip-card">
     <p class="trip-value">${money(bill.deposit/100)} per person</p>
     <p class="trip-muted">${final?"Lodging is included in the balances below.":"Pay "+esc(bill.collector)+" for the house. The final difference will be settled with food and other shared costs."}</p>${final?"":transferDetails(ev,bill.collector)}`;
-  if(!tripHost()||!Array.isArray(bill.paid))return section+"</div></section>";
   const roster=final?bill.split:people;
   const open=openSpots(ev);
+  const vacancies=open.length?`<p class="trip-muted">Open spots · ${open.map(esc).join(" and ")}. They join the split when named in Bedrooms.</p>`:"";
+  if(!tripHost()||!Array.isArray(bill.paid)){
+    const names=roster.map(n=>'<li class="chip">'+esc(n)+esc(you(n))+'</li>').join("");
+    const signIn=state.me===bill.collector&&!state.ui.hostForm?'<button class="btn sm" data-act="host-open">Organizer sign-in to mark payments</button>':"";
+    return section+`<h3>Payment roster · ${roster.length} people</h3><ul class="chips trip-roster">${names}</ul>${vacancies}${signIn}</div></section>`;
+  }
   const tracked=[...new Set([...roster,...bill.paid])];
   const count=bill.paid.filter(n=>roster.includes(n)).length;
   const rows=tracked.map(n=>{
@@ -2709,8 +2714,8 @@ function lodgingPanel(ev){
       <button class="btn sm" data-act="ss-lodging-${received?"undo":"paid"}" data-id="${esc(n)}"
       aria-label="${received?"Undo payment for":"Mark paid for"} ${esc(n)}">${received?"Undo":"Mark paid"}</button></div>`;
   }).join("");
-  return section+`<p><strong>${count} of ${roster.length} paid</strong> · ${money(bill.paid.length*bill.deposit/100)} recorded</p>
-    ${open.length?`<p class="trip-muted">Open spots · ${open.map(esc).join(" and ")}. They join the split when named in Bedrooms.</p>`:""}
+  return section+`<h3>Payment roster</h3><p><strong>${count} of ${roster.length} paid</strong> · ${money(bill.paid.length*bill.deposit/100)} recorded</p>
+    ${vacancies}
     <div class="panel">${rows}</div><p class="trip-muted">House total · ${money(bill.total/100)}.
     ${final?"Final lodging split across "+roster.length+" people.":"At trip end, check Bedrooms for the final group. Each recorded deposit counts toward that guest’s balance."}</p>
     <button class="btn sm" data-act="ss-lodging-${final?"reopen":"settle"}" ${!roster.length?"disabled":""}>
@@ -2852,7 +2857,7 @@ function viewCosts(ev){
       "</form>"
     : '<button type="button" class="btn primary block" data-act="toggle-exp" data-open="1" style="margin-top:8px">Add expense</button>';
 
-  return (sharePlan?lodgingPanel(ev)+transferForm(ev):"") + totals + '<div class="section">' + addBlock + '</div>' + balances + settle +
+  return (sharePlan?transferForm(ev)+(state.ui.hostForm?organizerPanel():"")+lodgingPanel(ev):"") + totals + '<div class="section">' + addBlock + '</div>' + balances + settle +
     '<section class="section" aria-labelledby="exp-h">' +
       '<div class="section-head"><h2 id="exp-h">Expenses</h2>' +
         '<span class="count">' + exps.length + (exps.length === 1 ? " item" : " items") + "</span></div>" +
@@ -2867,7 +2872,43 @@ function viewCosts(ev){
    =========================================================== */
 const SILVERSTAR_ID="silverstar2027";
 function tripIsSilverstar(e){return !!(e && (e.id===SILVERSTAR_ID || (e.trip&&e.trip.kind==="silverstar")));}
-let organizer=false;
+let organizer=false,organizerCode="",accessBusy=false;
+function organizerHeaders(actor,file){
+  const headers={"X-Trip-Name":encodeURIComponent(actor||"")};
+  if(file)headers.Authorization="Bearer "+file;
+  return headers;
+}
+async function changeOrganizerAccess(action){
+  if(accessBusy||!planState||!state.me)return;
+  const actor=state.me,credential=adminFile;
+  const data={action};
+  if(action==="redeem")data.code=val("host-code").replace(/[\s-]/g,"").toUpperCase();
+  accessBusy=true;
+  try{
+    await writeQueue;
+    let version=planState.version;
+    for(let i=0;i<4;i++){
+      if(state.me!==actor)return;
+      const response=await fetch("/api/plan",{method:"POST",redirect:"error",cache:"no-store",
+        headers:{"Content-Type":"application/json",...organizerHeaders(actor,credential)},signal:AbortSignal.timeout(12000),
+        body:JSON.stringify({area:"organizerAccess",actor,version,data})});
+      const result=await response.json();
+      if(response.status===409){version=result.version;continue;}
+      if(!response.ok)throw Error(response.status===403?"access":"save");
+      if(state.me!==actor)return;
+      organizerCode=result.pairingCode?.match(/.{4}/g)?.join("-")||"";
+      delete result.pairingCode;
+      nextRead++;planState=result;mergePlan(currentEvent(),result);planIssue=false;
+      if(action==="forget"){lockOrganizer();}
+      else{organizer=!!adminFile||result.organizerSession===true;state.ui.hostForm=false;}
+      render();
+      announce(action==="invite"?"Sign-in code ready.":action==="forget"?"Signed out on this browser.":"This browser is signed in.");
+      return;
+    }
+    throw Error("busy");
+  }catch(err){announce(err.message==="access"?"Check the code and organizer name, or request a new code.":"Couldn’t save organizer access. Please try again.");}
+  finally{accessBusy=false;}
+}
 function tripHost(){ return organizer; }
 const previewKeyHash="__PREVIEW_KEY_HASH__";
 async function openOrganizerFile(file){
@@ -2878,7 +2919,7 @@ async function openOrganizerFile(file){
     const digest=await crypto.subtle.digest("SHA-256",bytes);
     const hash=Array.from(new Uint8Array(digest),b=>b.toString(16).padStart(2,"0")).join("");
     if(hash!==previewKeyHash)throw new Error();
-    if(who!==state.me || !state.ui.hostForm || !["more","games"].includes(state.tab))return;
+    if(who!==state.me || !state.ui.hostForm || !["more","games","costs"].includes(state.tab))return;
     if(sharePlan)adminFile=String.fromCharCode(...new Uint8Array(bytes));
     organizer=true;state.ui.hostForm=false;
     if(sharePlan)await syncPlan(true);
@@ -2886,7 +2927,7 @@ async function openOrganizerFile(file){
   }catch{announce("That file didn’t unlock organizer tools.");}
 }
 function lockOrganizer(){
-  adminFile='';
+  adminFile='';organizerCode='';
   for(const record of [planState,currentEvent()]){
     if(record?.lodging&&!record.lodging.split.length)delete record.lodging.paid;
   }
@@ -2899,8 +2940,23 @@ function lockOrganizer(){
 }
 function organizerPanel(){
   if(!CLOUD && !(feedback && previewKeyHash.length===64))return '';
+  if(sharePlan&&organizer){
+    const remember=planState?.organizerSession?"":'<button class="btn sm" data-act="ss-organizer-remember">Remember this browser</button>';
+    return `<section class="trip-section trip-card"><h3>Organizer access</h3>
+      ${planState?.organizerSession?'<p class="trip-muted">Signed in on this browser.</p>':""}
+      <div class="trip-actions">${remember}<button class="btn sm" data-act="ss-organizer-invite">Get a sign-in code</button>
+      <button class="btn quiet" data-act="host-out">Sign out on this browser</button></div>
+      ${organizerCode?`<p><strong>${esc(organizerCode)}</strong></p><p class="trip-muted">Use once within 10 minutes on your other device, under the same name. This code grants organizer access.</p>`:""}</section>`;
+  }
   if(organizer)return '<section class="trip-section trip-card"><h3>Organizer access</h3><button class="btn quiet" data-act="host-out">Sign out of organizer tools</button></section>';
   if(!state.ui.hostForm)return '<button class="share-ghost" data-act="host-open">Organizer sign-in</button>';
+  if(sharePlan)return `<section class="trip-card trip-form organizer"><h3>Organizer sign-in</h3>
+    <form data-form="organizer-code"><label class="fld" for="host-code">One-time code</label>
+    <input id="host-code" type="text" autocomplete="one-time-code" maxlength="24" spellcheck="false">
+    <p class="trip-muted">On your signed-in device, open More and tap Get a sign-in code. This browser will remember you for 60 days.</p>
+    <button class="btn primary" type="submit">Sign in</button> <button class="btn quiet" type="button" data-act="host-close">Cancel</button></form>
+    <details><summary>Use organizer recovery file</summary><label class="fld" for="organizer-file">Organizer file</label>
+    <input id="organizer-file" type="file"></details></section>`;
   if(feedback)return `<section class="trip-card trip-form organizer"><h3>Organizer tools</h3>
     <p class="trip-muted">Select your private file to manage bedrooms, cars, teams and scores.</p>
     <label class="fld" for="organizer-file">Organizer file</label><input id="organizer-file" type="file" style="max-width:100%">
@@ -3820,6 +3876,7 @@ function viewTripMore(ev){
     ${sharePlan?tripButton('groceries','Groceries'):""}
     ${tripButton('todo','Activities & tasks')}</div>
     <section class="trip-section trip-card"><h3>${esc(state.me)}</h3><div class="trip-actions"><button class="btn" data-act="change-name">Change name</button><button class="btn" data-act="go-home">All events</button></div></section>
+    ${sharePlan?transferForm(ev):""}
     ${tripHost()?tripButton("games","House games","Teams and scores"):""}${organizerPanel()}
     ${previousEntriesPanel(ev)}<footer class="photo-credit">Photo by <a href="https://commons.wikimedia.org/wiki/File:Silver_Star_Moountain_-_panoramio.jpg" target="_blank" rel="noopener noreferrer">Jack Borno</a> · <a href="https://creativecommons.org/licenses/by-sa/3.0/" target="_blank" rel="noopener noreferrer">CC BY-SA 3.0</a> · Cropped and resized.</footer></section>`;
 }
@@ -3849,7 +3906,8 @@ document.addEventListener("click",e=>{
   const a=el.dataset.act,id=el.dataset.id,ev=currentEvent();
   if(sharePlan&&a==="ss-refresh"){syncPlan(true);return;}
   if(!ev||!tripIsSilverstar(ev))return;
-  if(a==="ss-transfer-sign-in"){setTab("more");state.ui.hostForm=true;render();focusEl("organizer-file");return;}
+  if(a==="ss-organizer-invite"){changeOrganizerAccess("invite");return;}
+  if(a==="ss-organizer-remember"){changeOrganizerAccess("remember");return;}
   if(a.startsWith("ss-lodging-")){editLodging(ev,a,id);return;}
   if(a.startsWith("ss-tv-")){showTv(a.slice("ss-tv-".length),id);return;}
   if(sharePlan&&a.startsWith("ss-food-"))groceryAction(ev,id,a.slice("ss-food-".length));
@@ -3951,9 +4009,9 @@ document.addEventListener("click", e => {
       break;
     }
     case "retry-trip": if(CLOUD)cloudLoad();else location.reload();break;
-    case "host-open": state.ui.hostForm=true;render();focusEl(feedback?"organizer-file":"host-email");break;
+    case "host-open": state.ui.hostForm=true;render();focusEl(sharePlan?"host-code":feedback?"organizer-file":"host-email");break;
     case "host-close": state.ui.hostForm=false;render();break;
-    case "host-out": lockOrganizer();if(sb)sb.auth.signOut();render();break;
+    case "host-out": if(sharePlan&&planState?.organizerSession){changeOrganizerAccess("forget");break;}lockOrganizer();if(sb)sb.auth.signOut();render();break;
     case "change-name":      changeName(); break;
     case "confirm-name":     confirmClashName(); break;
     case "cancel-name":      cancelClashName(); break;
@@ -4004,6 +4062,7 @@ document.addEventListener("submit", e => {
       mutateSection("tasks",ev=>{if(!Array.isArray(ev.tasks))ev.tasks=[];ev.tasks.push(task);},{clear:["task-title"]});
       break;
     }
+    case "organizer-code": changeOrganizerAccess("redeem");break;
     case "host-login": signInOrganizer();break;
     case "set-name":     submitName(val("name-in")); break;
     case "create-event": createEvent(); break;
