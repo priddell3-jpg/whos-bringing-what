@@ -2666,7 +2666,7 @@ function saveTransferContact(){
     announce("Enter a phone number with 7 to 15 digits.");return;
   }
   if(actor===ev.lodging?.collector&&!tripHost()){
-    state.ui.hostForm=true;render();focusEl("host-code");
+    state.ui.hostForm=true;render();focusEl("organizer-signin-title");
     announce("Sign in once on this browser to save the booking payer’s contact.");return;
   }
   const original=ev.transferContacts.find(c=>c.name===actor);
@@ -2950,9 +2950,9 @@ function organizerPanel(){
   }
   if(organizer)return '<section class="trip-section trip-card"><h3>Organizer access</h3><button class="btn quiet" data-act="host-out">Sign out of organizer tools</button></section>';
   if(!state.ui.hostForm)return '<button class="share-ghost" data-act="host-open">Organizer sign-in</button>';
-  if(sharePlan)return `<section class="trip-card trip-form organizer"><h3>Organizer sign-in</h3>
-    <form data-form="organizer-code"><label class="fld" for="host-code">One-time code</label>
-    <input id="host-code" type="text" autocomplete="one-time-code" maxlength="24" spellcheck="false">
+  if(sharePlan)return `<section class="trip-card trip-form organizer"><h3 id="organizer-signin-title" tabindex="-1">Organizer sign-in</h3>
+    <form data-form="organizer-code" data-form-type="other"><label class="fld" for="host-code">One-time code</label>
+    <input id="host-code" type="text" autocomplete="off" data-form-type="other" data-1p-ignore data-lpignore="true" autocapitalize="characters" maxlength="24" spellcheck="false">
     <p class="trip-muted">On your signed-in device, open More and tap Get a sign-in code. This browser will remember you for 60 days.</p>
     <button class="btn primary" type="submit">Sign in</button> <button class="btn quiet" type="button" data-act="host-close">Cancel</button></form>
     <details><summary>Use organizer recovery file</summary><label class="fld" for="organizer-file">Organizer file</label>
@@ -4009,7 +4009,7 @@ document.addEventListener("click", e => {
       break;
     }
     case "retry-trip": if(CLOUD)cloudLoad();else location.reload();break;
-    case "host-open": state.ui.hostForm=true;render();focusEl(sharePlan?"host-code":feedback?"organizer-file":"host-email");break;
+    case "host-open": state.ui.hostForm=true;render();focusEl(sharePlan?"organizer-signin-title":feedback?"organizer-file":"host-email");break;
     case "host-close": state.ui.hostForm=false;render();break;
     case "host-out": if(sharePlan&&planState?.organizerSession){changeOrganizerAccess("forget");break;}lockOrganizer();if(sb)sb.auth.signOut();render();break;
     case "change-name":      changeName(); break;
