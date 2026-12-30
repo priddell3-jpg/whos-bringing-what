@@ -60,7 +60,7 @@ function validCompetition(data,people){
   });
 }
 // Publish only the selected section. The organizer file and browser session never enter the plan.
-const areas=['cars','competition','rooms','items','gearRequests','attendees','travel','tasks','ideas','expenses','groceries','duplex','lodging'];
+const areas=['cars','competition','rooms','items','gearRequests','attendees','travel','tasks','ideas','expenses','groceries','duplex','lodging','transferContacts'];
 const record=v=>!!v&&typeof v==='object'&&!Array.isArray(v);
 const person=n=>text(n,60)&&n.trim()===n&&n!==''&&!(n in Object.prototype);
 const names=(xs,max=80)=>Array.isArray(xs)&&xs.length<=max&&xs.every(person)&&unique(xs.map(clean));
@@ -173,10 +173,33 @@ function validLodging(data,plan){
     (data.split.length===confirmed.length&&confirmed.every(n=>data.split.includes(n)));
 }
 function visiblePlan(plan,admin){
-  const lodging=plan.lodging;
-  if(admin||!lodging||lodging.split.length)return plan;
-  const {paid,...summary}=lodging;
-  return {...plan,lodging:summary};
+  const result={...plan};
+  if(plan.transferContacts){
+    result.transferContacts=plan.transferContacts.map(({name,email,phone})=>({name,email,phone}));
+  }
+  if(!admin&&plan.lodging&&!plan.lodging.split.length){
+    const {paid,...summary}=plan.lodging;
+    result.lodging=summary;
+  }
+  return result;
+}
+function updateTransferContact(req,plan,admin){
+  const {actor,data}=req.body;
+  const contacts=plan.transferContacts||[];
+  const previous=contacts.find(c=>c.name===actor);
+  const listed=plan.rooms.some(room=>room.people.includes(actor))&&!/\(TBD\)$/i.test(actor);
+  if(!listed&&!previous)return {status:422};
+  if(!record(data)||!allowed(data,['email','phone'])||!text(data.email,254)||!text(data.phone,32))return {status:422};
+  const {email,phone}=data;
+  if(email&&!/^[^\s@<>]+@[^\s@<>]+\.[^\s@<>]+$/u.test(email))return {status:422};
+  if(phone&&(!/^\+?[\d(). -]+$/.test(phone)||!/^\d{7,15}$/.test(phone.replace(/\D/g,''))))return {status:422};
+  const key=req.headers['x-trip-pack']||'';
+  if(!/^[a-f0-9]{64}$/.test(key))return {status:403};
+  const owner=createHash('sha256').update('transfer-contact:'+key).digest('hex');
+  if(!admin&&((previous&&previous.owner!==owner)||actor===plan.lodging?.collector))return {status:403};
+  const entries=contacts.filter(c=>c.name!==actor);
+  if(email||phone)entries.push({name:actor,email,phone,owner:previous?.owner||owner});
+  return {entries};
 }
 function validSection({area,data,actor},plan,admin){
   const old=plan[area];
@@ -271,10 +294,17 @@ module.exports=async function handler(req,res){
     const {plan}=await read();
     if(body.version!==plan.version)return sendPlan(409,plan);
     if(plan.version!=='start'&&!etag)throw Error('Missing write precondition');
-    let valid=false;
-    try{valid=validSection(body,plan,admin);}catch{}
-    if(!valid)return reject(422,'Check the trip roster, seats and entries.');
-    const next={...plan,version:randomUUID(),[body.area]:body.data};
+    let update=body.data;
+    if(body.area==='transferContacts'){
+      const result=updateTransferContact(req,plan,admin);
+      if(result.status)return reject(result.status,'Check the transfer contact or editing device.');
+      update=result.entries;
+    }else{
+      let valid=false;
+      try{valid=validSection(body,plan,admin);}catch{}
+      if(!valid)return reject(422,'Check the trip roster, seats and entries.');
+    }
+    const next={...plan,version:randomUUID(),[body.area]:update};
     try{
       await put(name,JSON.stringify(next),{...options,contentType:'application/json',addRandomSuffix:false,
         ...(etag?{ifMatch:etag,allowOverwrite:true}:{allowOverwrite:false})});

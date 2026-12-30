@@ -309,6 +309,9 @@
   .balrow .bal{font-weight:700; white-space:nowrap; font-size:15px}
   .bal.pos{color:var(--green-text)} .bal.neg{color:var(--amber-text)} .bal.even{color:var(--muted-strong)}
   .settle li{display:flex; align-items:center; gap:10px; padding:12px 16px; border-top:1px solid var(--line-soft); font-size:16px}
+  .transfer-detail{display:block;overflow-wrap:anywhere;margin-top:4px}
+  #transfer-form input{min-width:0;width:100%}
+  #transfer-form .row>div{min-width:0}
   .settle li:first-child{border-top:none}
   .settle .amt{margin-left:auto; font-weight:700; white-space:nowrap}
   .exp-list{display:flex; flex-direction:column; gap:10px}
@@ -897,6 +900,7 @@ function mergePlan(event,plan){
   const competition=plan.competition||makeSilverstarEvent();
   Object.assign(event,copyJSON(planSection(competition,"competition")));
   event.duplex=copyJSON(plan.duplex||[]);
+  event.transferContacts=copyJSON(plan.transferContacts||[]);
   event.lodging=copyJSON(plan.lodging||null);
   for(const field of sharedFields)event[field]=copyJSON(plan[field]);
 }
@@ -938,6 +942,11 @@ function writePlan(ev,fn,opts){
   const area=opts.shared,actor=state.me,credential=adminFile;
   const protectedArea=["rooms","competition","lodging"].includes(area);
   if(!planState||!actor||protectedArea&&!credential)return;
+  const contactEdit=area==="transferContacts";
+  let contactKey;
+  if(contactEdit){
+    try{contactKey=packKey(actor,true);}catch{announce("Enable browser storage to save your transfer contact.");return;}
+  }
   const draft=opts.clear?.map(id=>[id,val(id)]),screen=draftKey();
   const snapshot=JSON.stringify(planSection(ev,area));
   fn(ev);
@@ -956,11 +965,17 @@ function writePlan(ev,fn,opts){
       if(before===JSON.stringify(data))throw Error("conflict");
       const headers={"Content-Type":"application/json"};
       if(credential)headers.Authorization="Bearer "+credential;
-      const body=JSON.stringify({area,actor,version:planState.version,data});
+      let payload=data;
+      if(contactEdit){
+        headers["X-Trip-Pack"]=contactKey;
+        const row=data.find(c=>c.name===actor);
+        payload={email:row?.email||"",phone:row?.phone||""};
+      }
+      const body=JSON.stringify({area,actor,version:planState.version,data:payload});
       const response=await fetch("/api/plan",{method:"POST",headers,redirect:"error",
         body,keepalive:body.length<15000,signal:AbortSignal.timeout(12000)});
       if(response.status===409){planState=await response.json();continue;}
-      if(!response.ok)throw Error(response.status===422?"invalid":"network");
+      if(!response.ok)throw Error(response.status===422?"invalid":response.status===403&&contactEdit?"device":"network");
       planState=await response.json();planIssue=false;opts.onShared?.();return;
     }
     throw Error("conflict");
@@ -972,8 +987,8 @@ function writePlan(ev,fn,opts){
       }
       rememberDraft();
     }
-    planIssue=err.message!=="conflict"&&err.message!=="invalid";
-    announce(err.message==="conflict"?"Plans changed. Check the latest list and try again.":err.message==="invalid"?"Not saved. Check the roster and entries.":"Not saved. Check your connection and retry.");
+    planIssue=err.message!=="conflict"&&err.message!=="invalid"&&err.message!=="device";
+    announce(err.message==="device"?"Use the original device or pair it under My packing list to edit this contact.":err.message==="conflict"?"Plans changed. Check the latest list and try again.":err.message==="invalid"?"Not saved. Check the roster and entries.":"Not saved. Check your connection and retry.");
   }).finally(()=>{
     if(--pendingWrites===0){
       mergePlan(state.events.find(e=>e.id===ev.id),planState);
@@ -1799,6 +1814,7 @@ function snapshotForm(){
   const values = {};
   document.querySelectorAll("#app input[id], #app select[id], #app textarea[id]").forEach(el => {
     if(el.readOnly || el.disabled || el.type==="password" || el.type==="file" || el.id.startsWith("host-"))return;
+    if(el.id.startsWith("transfer-")&&el.value===el.defaultValue)return;
     values[el.id] = (el.type === "checkbox" || el.type === "radio") ? {c:el.checked} : {v:el.value};
   });
   document.querySelectorAll("#app details[id]").forEach(el=>{values[el.id]={open:el.open};});
@@ -1851,6 +1867,7 @@ function rememberDraft(){
   try{
     const ui=Object.fromEntries(draftFields.map(k=>[k,state.ui[k]]));
     const {values}=snapshotForm();
+    delete values["transfer-email"];delete values["transfer-phone"];
     sessionStorage.setItem(renderedKey,JSON.stringify({ui,values}));
   }catch{}
 }
@@ -2623,6 +2640,44 @@ function viewTodo(ev){
 }
 
 /* ---------- costs tab ---------- */
+function transferDetails(ev,name){
+  const contact=ev.transferContacts?.find(c=>c.name===name);
+  if(!contact)return "";
+  return '<small class="transfer-detail">E-transfer · '+[contact.email,contact.phone].filter(Boolean).map(esc).join(" · ")+'</small>';
+}
+function transferForm(ev){
+  const me=state.me,entry=ev.transferContacts?.find(c=>c.name===me);
+  if(!entry&&!competitionRoster(ev).includes(me))return "";
+  if(ev.lodging?.collector===me&&!tripHost()){
+    return '<section class="section trip-card"><h2>Your e-transfer contact</h2><p class="trip-muted">Sign in to edit the booking payer’s optional email and phone.</p><button type="button" class="btn sm" data-act="ss-transfer-sign-in">Organizer sign-in</button></section>';
+  }
+  return `<section class="section"><details class="trip-card supply-group" id="transfer-form">
+    <summary>Your e-transfer contact <span>Optional</span></summary>
+    <form data-form="transfer-contact" class="trip-form">
+    <p class="trip-muted">Save either field or both for ${esc(me)}. Anyone with the trip link can see saved details for repayments. Clear both fields and save to remove them.</p>
+    <div class="row"><div class="field"><label class="fld" for="transfer-email">Email (optional)</label>
+    <input id="transfer-email" type="email" maxlength="254" autocomplete="off" value="${esc(entry?.email)}"></div>
+    <div class="field"><label class="fld" for="transfer-phone">Phone (optional)</label>
+    <input id="transfer-phone" type="tel" maxlength="32" autocomplete="off" value="${esc(entry?.phone)}"></div></div>
+    <button type="submit" class="btn sm">Save transfer contact</button></form></details></section>`;
+}
+function saveTransferContact(){
+  const ev=currentEvent(),actor=state.me;
+  if(!sharePlan||!ev||!actor)return;
+  const email=val("transfer-email"),phone=val("transfer-phone");
+  if(email&&!/^[^\s@<>]+@[^\s@<>]+\.[^\s@<>]+$/u.test(email)){announce("Check your email address.");return;}
+  if(phone&&(!/^\+?[\d(). -]+$/.test(phone)||!/^\d{7,15}$/.test(phone.replace(/\D/g,"")))){
+    announce("Enter a phone number with 7 to 15 digits.");return;
+  }
+  const original=ev.transferContacts.find(c=>c.name===actor);
+  if((original?.email||"")===email&&(original?.phone||"")===phone){announce("Contact is up to date.");return;}
+  mutateSection("transferContacts",e=>{
+    const current=e.transferContacts.find(c=>c.name===actor);
+    if((current?.email||"")!==(original?.email||"")||(current?.phone||"")!==(original?.phone||""))return;
+    e.transferContacts=e.transferContacts.filter(c=>c.name!==actor);
+    if(email||phone)e.transferContacts.push({name:actor,email,phone});
+  },{onShared:()=>announce(email||phone?"Transfer contact saved.":"Transfer contact removed.")});
+}
 function lodgingPanel(ev){
   const bill=ev.lodging;
   const people=competitionRoster(ev);
@@ -2641,7 +2696,7 @@ function lodgingPanel(ev){
   const section=`<section class="section" aria-label="Lodging deposits"><div class="section-head">
     <h2>Lodging deposits</h2><span class="count">CAD</span></div><div class="trip-card">
     <p class="trip-value">${money(bill.deposit/100)} per person</p>
-    <p class="trip-muted">${final?"Lodging is included in the balances below.":"Pay "+esc(bill.collector)+" for the house. The final difference will be settled with food and other shared costs."}</p>`;
+    <p class="trip-muted">${final?"Lodging is included in the balances below.":"Pay "+esc(bill.collector)+" for the house. The final difference will be settled with food and other shared costs."}</p>${final?"":transferDetails(ev,bill.collector)}`;
   if(!tripHost()||!Array.isArray(bill.paid))return section+"</div></section>";
   const roster=final?bill.split:people;
   const open=openSpots(ev);
@@ -2726,7 +2781,7 @@ function viewCosts(ev){
         '<div class="section-head"><h2 id="settle-h">Settle up</h2>' +
           '<span class="count">' + plan.length + (plan.length === 1 ? " payment" : " payments") + "</span></div>" +
         '<ul class="panel settle">' + plan.map(p =>
-          "<li><span>" + esc(p.from) + esc(you(p.from)) + " pays " + esc(p.to) + esc(you(p.to)) + "</span>" +
+          "<li><span>" + esc(p.from) + esc(you(p.from)) + " pays " + esc(p.to) + esc(you(p.to)) + transferDetails(ev,p.to) + "</span>" +
           '<span class="amt">' + money(p.amt) + "</span></li>").join("") + "</ul>" +
         '<p class="hint" style="margin:10px 2px 0">These payments combine open bills. Mark a bill settled only once everyone on it has paid up.</p>' +
       "</section>"
@@ -2797,7 +2852,7 @@ function viewCosts(ev){
       "</form>"
     : '<button type="button" class="btn primary block" data-act="toggle-exp" data-open="1" style="margin-top:8px">Add expense</button>';
 
-  return (sharePlan?lodgingPanel(ev):"") + totals + '<div class="section">' + addBlock + '</div>' + balances + settle +
+  return (sharePlan?lodgingPanel(ev)+transferForm(ev):"") + totals + '<div class="section">' + addBlock + '</div>' + balances + settle +
     '<section class="section" aria-labelledby="exp-h">' +
       '<div class="section-head"><h2 id="exp-h">Expenses</h2>' +
         '<span class="count">' + exps.length + (exps.length === 1 ? " item" : " items") + "</span></div>" +
@@ -3794,6 +3849,7 @@ document.addEventListener("click",e=>{
   const a=el.dataset.act,id=el.dataset.id,ev=currentEvent();
   if(sharePlan&&a==="ss-refresh"){syncPlan(true);return;}
   if(!ev||!tripIsSilverstar(ev))return;
+  if(a==="ss-transfer-sign-in"){setTab("more");state.ui.hostForm=true;render();focusEl("organizer-file");return;}
   if(a.startsWith("ss-lodging-")){editLodging(ev,a,id);return;}
   if(a.startsWith("ss-tv-")){showTv(a.slice("ss-tv-".length),id);return;}
   if(sharePlan&&a.startsWith("ss-food-"))groceryAction(ev,id,a.slice("ss-food-".length));
@@ -3955,6 +4011,7 @@ document.addEventListener("submit", e => {
     case "travel":       saveTravel(); break;
     case "comment":      addComment(form.dataset.kind, form.dataset.id); break;
     case "idea":         addIdea(); break;
+    case "transfer-contact": saveTransferContact(); break;
     case "ss-lodging":   startLodging(); break;
     case "expense":      addExpense(); break;
   }

@@ -425,7 +425,42 @@ async function testDeposits(){
  blob=null;
  console.log('PASS: current roster, open beds, organizer receipts, undo, privacy, final splits, food and retained credits.');
 }
+async function testTransferContacts(){
+ const a=session('Bea'),b=session('Pat'),other=session('Bea');
+ await Promise.all([a.refresh(),b.refresh(),other.refresh()]);
+ for(const client of [a,b,other])client.run("setTab('costs')");
+ const save=async(client,email,phone)=>{
+   client.fill('transfer-email',email);client.fill('transfer-phone',phone);
+   client.submit('transfer-contact');await client.flush();
+ };
+ assert.match(a.app.innerHTML,/Email \(optional\)/);assert.match(a.app.innerHTML,/Phone \(optional\)/);
+ await save(a,'','');assert.equal(blob,null);
+ await save(a,'bad-address','');assert.equal(blob,null);
+ await save(a,'','garbage');assert.equal(blob,null);
+ await save(a,'bea@example.test','');assert.equal(blob.transferContacts[0].email,'bea@example.test');
+ await b.refresh();
+ const visible=await (await fetch('/api/plan')).json();
+ assert.deepEqual(visible.transferContacts,[{name:'Bea',email:'bea@example.test',phone:''}]);
+ assert.ok(!JSON.stringify(visible).includes(blob.transferContacts[0].owner));
+ await other.refresh();await save(other,'other@example.test','');assert.equal(blob.transferContacts[0].email,'bea@example.test');
+ await save(a,'','+1 (604) 555-0100');await b.refresh();
+ b.run("currentEvent().expenses=[{amount:10,paidBy:'Bea',splitBetween:['Pat','Bea']}];render()");
+ assert.match(b.app.innerHTML,/pays Bea/);assert.match(b.app.innerHTML,/E-transfer · \+1 \(604\) 555-0100/);
+ await Promise.all([save(a,'bea@example.test','604-555-0100'),save(b,'pat@example.test','')]);
+ await a.refresh();assert.equal(blob.transferContacts.length,2);
+ assert.equal(blob.transferContacts.find(c=>c.name==='Bea').phone,'604-555-0100');
+ await save(a,'','');assert.deepEqual(blob.transferContacts.map(c=>c.name),['Pat']);
+ blob.lodging={deposit:10000,total:45000,paid:[],split:[],collector:'Pat'};blob.version='with-lodging';
+ await b.refresh();assert.match(b.app.innerHTML,/E-transfer · pat@example.test/);
+ assert.match(b.app.innerHTML,/Sign in to edit the booking payer/);
+ await save(b,'edited@example.test','');assert.equal(blob.transferContacts[0].email,'pat@example.test');
+ b.run("setTab('more');state.ui.hostForm=true");await b.run('openOrganizerFile({size:32,arrayBuffer:async()=>keyBytes})');
+ b.run("setTab('costs')");await save(b,'edited@example.test','');assert.equal(blob.transferContacts[0].email,'edited@example.test');
+ blob=null;
+ console.log('PASS: optional contact fields, edits, removal, device ownership, collector access, concurrency and recipient display.');
+}
 async function test(){
+ await testTransferContacts();
  await testDeposits();
  await testCosts();
  await testCarAccess();
