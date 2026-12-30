@@ -1,0 +1,7 @@
+{
+  "buildCommand": "node build-feedback.cjs",
+  "outputDirectory": "dist",
+  "rewrites": [
+    { "source": "/silverstar", "destination": "/index.html" }
+  ]
+}
